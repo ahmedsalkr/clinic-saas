@@ -353,6 +353,7 @@ drop policy if exists "Active clinic users can read records" on public.clinic_re
 drop policy if exists "Active clinic users can insert records" on public.clinic_records;
 drop policy if exists "Active clinic users can update records" on public.clinic_records;
 drop policy if exists "Subscribed clinic members can read records" on public.clinic_records;
+drop policy if exists "Clinic members can read records" on public.clinic_records;
 create policy "Clinic members can read records"
   on public.clinic_records for select to authenticated
   using (
@@ -386,6 +387,34 @@ revoke all on public.profiles, public.clinics, public.subscriptions,
   public.clinic_records from anon, authenticated;
 grant select on public.profiles, public.clinics, public.subscriptions to authenticated;
 grant select on public.clinic_records to authenticated;
+
+do $$
+begin
+  if exists (
+    select 1 from pg_publication where pubname = 'supabase_realtime'
+  ) and not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'clinic_records'
+  ) then
+    alter publication supabase_realtime add table public.clinic_records;
+  end if;
+end;
+$$;
+
+create or replace function public.get_clinic_server_time()
+returns timestamptz
+language sql
+stable
+set search_path = public
+as $$
+  select now();
+$$;
+
+revoke all on function public.get_clinic_server_time() from public, anon;
+grant execute on function public.get_clinic_server_time() to authenticated;
 
 create or replace function public.sync_clinic_records(p_records jsonb)
 returns void

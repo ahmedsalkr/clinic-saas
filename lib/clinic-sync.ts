@@ -383,6 +383,45 @@ function mergeRemoteRecords(
   return outbox;
 }
 
+export function mergeRealtimeClinicRecord(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("The realtime clinic record is invalid.");
+  }
+
+  const record = value as Partial<RemoteRecord> & { clinic_id?: unknown };
+  const clinicId = activeClinicId();
+  if (
+    !clinicId ||
+    record.clinic_id !== clinicId ||
+    typeof record.collection !== "string" ||
+    !clinicCollections.includes(record.collection as ClinicCollection) ||
+    typeof record.record_id !== "string" ||
+    typeof record.updated_at !== "string" ||
+    (record.deleted_at !== null && typeof record.deleted_at !== "string") ||
+    (record.payload !== null &&
+      (!record.payload ||
+        typeof record.payload !== "object" ||
+        Array.isArray(record.payload)))
+  ) {
+    throw new Error("The realtime clinic record has an invalid shape.");
+  }
+
+  const remoteRecord: RemoteRecord = {
+    collection: record.collection as ClinicCollection,
+    record_id: record.record_id,
+    payload: record.payload as ClinicRecord | null,
+    updated_at: record.updated_at,
+    deleted_at: record.deleted_at,
+  };
+  const outbox = mergeRemoteRecords(
+    remoteRecord.collection,
+    [remoteRecord],
+    readOutbox(),
+  );
+  writeOutbox(outbox);
+  window.dispatchEvent(new Event("clinic-data-updated"));
+}
+
 export async function syncClinicData() {
   if (typeof navigator === "undefined" || !navigator.onLine) return false;
 
@@ -408,6 +447,60 @@ export async function syncClinicData() {
 
   let outbox = readOutbox();
   if (outbox.length > 0) {
+    const { data: serverTimeData, error: serverTimeError } =
+      await supabase.rpc("get_clinic_server_time");
+    if (serverTimeError) throw serverTimeError;
+    if (typeof serverTimeData !== "string") {
+      throw new Error("Supabase returned an invalid server time.");
+    }
+
+    const serverTime = Date.parse(serverTimeData);
+    if (!Number.isFinite(serverTime)) {
+      throw new Error("Supabase returned an invalid server time.");
+    }
+
+    outbox = readOutbox();
+    const normalizedChanges = outbox.map((change) => {
+      if (change.updatedAt <= serverTime) return change;
+      return {
+        ...change,
+        updatedAt: serverTime,
+        payload: change.payload
+          ? { ...change.payload, _syncUpdatedAt: serverTime }
+          : null,
+      };
+    });
+    const normalizedByOriginalTime = new Map(
+      outbox.map((change, index) => [
+        `${change.collection}:${change.recordId}:${change.updatedAt}`,
+        normalizedChanges[index]!,
+      ]),
+    );
+    if (normalizedChanges.some((change, index) => change !== outbox[index])) {
+      outbox = readOutbox().map((change) => {
+        const normalized = normalizedByOriginalTime.get(
+          `${change.collection}:${change.recordId}:${change.updatedAt}`,
+        );
+        return normalized ?? change;
+      });
+      writeOutbox(outbox);
+
+      for (const collection of clinicCollections) {
+        const localRecords = readLocalRecords(collection);
+        const normalizedRecords = localRecords.map((record) => {
+          const normalized = normalizedByOriginalTime.get(
+            `${collection}:${record.id}:${record._syncUpdatedAt}`,
+          );
+          return normalized
+            ? { ...record, _syncUpdatedAt: normalized.updatedAt }
+            : record;
+        });
+        if (normalizedRecords.some((record, index) => record !== localRecords[index])) {
+          writeLocalRecords(collection, normalizedRecords);
+        }
+      }
+    }
+
     const { error } = await supabase.rpc("sync_clinic_records", {
       p_records: outbox.map((change) => ({
         collection: change.collection,

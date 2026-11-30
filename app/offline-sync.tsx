@@ -16,6 +16,7 @@ interface SyncState {
 
 let syncState: SyncState = { status: "idle", message: "" };
 let syncInFlight: Promise<void> | null = null;
+let syncRequestedWhileRunning = false;
 const syncListeners = new Set<() => void>();
 const offlineSnapshot: SyncState = { status: "offline", message: "" };
 const idleSnapshot: SyncState = { status: "idle", message: "" };
@@ -56,36 +57,46 @@ async function runSync() {
     updateSyncState("setup");
     return;
   }
-  if (syncInFlight) return syncInFlight;
+  if (syncInFlight) {
+    syncRequestedWhileRunning = true;
+    return syncInFlight;
+  }
 
   syncInFlight = (async () => {
-    updateSyncState("syncing");
-    try {
-      const synced = await syncClinicData();
-      if (!synced) {
-        updateSyncState("idle");
-        return;
-      }
+    do {
+      syncRequestedWhileRunning = false;
+      updateSyncState("syncing");
+      try {
+        const synced = await syncClinicData();
+        if (!synced) {
+          updateSyncState("idle");
+          continue;
+        }
 
-      const pendingCount = getPendingChangesCount();
-      updateSyncState(
-        pendingCount === 0 ? "synced" : "error",
-        pendingCount === 0
-          ? ""
-          : `${pendingCount} تغييرًا ما زال في انتظار المزامنة.`,
-      );
-    } catch (error) {
-      console.error("Clinic data synchronization failed.", error);
-      updateSyncState(
-        "error",
-        error instanceof Error ? error.message : "حدث خطأ غير معروف.",
-      );
-    } finally {
-      syncInFlight = null;
-    }
-  })();
+        const pendingCount = getPendingChangesCount();
+        updateSyncState(
+          pendingCount === 0 ? "synced" : "error",
+          pendingCount === 0
+            ? ""
+            : `${pendingCount} تغييرًا ما زال في انتظار المزامنة.`,
+        );
+      } catch (error) {
+        console.error("Clinic data synchronization failed.", error);
+        updateSyncState(
+          "error",
+          error instanceof Error ? error.message : "حدث خطأ غير معروف.",
+        );
+      }
+    } while (syncRequestedWhileRunning && navigator.onLine);
+  })().finally(() => {
+    syncInFlight = null;
+  });
 
   return syncInFlight;
+}
+
+export function syncClinicNow() {
+  return runSync();
 }
 
 function getStatusText(state: SyncState) {

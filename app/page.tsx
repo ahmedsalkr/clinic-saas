@@ -9,11 +9,16 @@ import {
 } from "@/lib/auth";
 import {
   getStationId,
+  mergeRealtimeClinicRecord,
   readLocalRecords,
   saveLocalRecords,
 } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
-import { getSupabaseClient } from "@/lib/supabase";
+import {
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from "@/lib/supabase";
+import { syncClinicNow } from "@/app/offline-sync";
 
 interface Patient {
   id: string;
@@ -72,6 +77,9 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
+    let realtimeChannel: ReturnType<
+      ReturnType<typeof getSupabaseClient>["channel"]
+    > | null = null;
     const refreshLocalData = () => {
       setPatientsList(readLocalRecords<Patient>("patients").reverse());
       setDoctors(readLocalRecords<Doctor>("doctors"));
@@ -94,6 +102,35 @@ export default function Home() {
         setLoginTime(localStorage.getItem("loginTime") || "");
         setTodayDate(new Date().toLocaleDateString("ar-EG"));
         refreshLocalData();
+
+        if (profile.clinicId && isSupabaseConfigured()) {
+          const supabase = getSupabaseClient();
+          realtimeChannel = supabase
+            .channel(`clinic-records:${profile.clinicId}`)
+            .on(
+              "postgres_changes",
+              {
+                event: "*",
+                schema: "public",
+                table: "clinic_records",
+                filter: `clinic_id=eq.${profile.clinicId}`,
+              },
+              (payload) => {
+                if (payload.eventType === "DELETE") {
+                  void syncClinicNow();
+                  return;
+                }
+                try {
+                  mergeRealtimeClinicRecord(payload.new);
+                } catch (error) {
+                  console.error("Unable to apply a realtime clinic record.", error);
+                }
+              },
+            )
+            .subscribe();
+        }
+
+        void syncClinicNow();
       })
       .catch((error: unknown) => {
         console.error("Unable to load the signed-in user.", error);
@@ -103,6 +140,9 @@ export default function Home() {
     return () => {
       active = false;
       window.removeEventListener("clinic-data-updated", refreshLocalData);
+      if (realtimeChannel) {
+        void getSupabaseClient().removeChannel(realtimeChannel);
+      }
     };
   }, [router]);
 
@@ -168,7 +208,8 @@ export default function Home() {
     const savedPatients = readLocalRecords("patients");
     saveLocalRecords("patients", [...savedPatients, newPatient]);
 
-    setPatientsList([newPatient, ...patientsList]);
+    void syncClinicNow();
+    setPatientsList((currentPatients) => [newPatient, ...currentPatients]);
     setPrintData(newPatient);
 
     setTimeout(() => window.print(), 500);
