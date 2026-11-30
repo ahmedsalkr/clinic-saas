@@ -33,6 +33,7 @@ interface Patient {
   time: string;
   addedBy?: string;
   doctorName?: string;
+  procedureDetails?: string;
   room?: string;
   category?: string;
   paymentMethod?: string;
@@ -257,7 +258,12 @@ export default function AdminDashboard() {
                               .filter(p => (p.doctorName === name || (!p.doctorName && p.service === name)) && Number(p.price) > 0)
                               .map((p, i) => (
                                 <li key={i} className="flex justify-between border-b border-gray-200 dark:border-gray-700 pb-1">
-                                  <span className="dark:text-gray-300">{p.name} (دور #{p.queueNumber}) - {p.service}</span>
+                                  <span className="dark:text-gray-300">
+                                    {p.name} (دور #{p.queueNumber}) - {p.service}
+                                    {p.procedureDetails
+                                      ? ` - ${p.procedureDetails}`
+                                      : ""}
+                                  </span>
                                   <span className="text-green-600 dark:text-green-400">{p.price} ج.م</span>
                                 </li>
                               ))}

@@ -37,6 +37,24 @@ function updateSyncState(status: SyncStatus, message = "") {
   syncListeners.forEach((listener) => listener());
 }
 
+function getSyncErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (!error || typeof error !== "object") return "حدث خطأ غير معروف.";
+
+  const message = Reflect.get(error, "message");
+  if (typeof message === "string" && message) return message;
+
+  const details = ["code", "details", "hint"]
+    .map((key) => Reflect.get(error, key))
+    .filter(
+      (value): value is string =>
+        typeof value === "string" && value.length > 0,
+    );
+  return details.length > 0
+    ? details.join(" — ")
+    : "حدث خطأ غير معروف.";
+}
+
 function subscribe(listener: () => void) {
   syncListeners.add(listener);
   window.addEventListener("online", listener);
@@ -81,11 +99,9 @@ async function runSync() {
             : `${pendingCount} تغييرًا ما زال في انتظار المزامنة.`,
         );
       } catch (error) {
-        console.error("Clinic data synchronization failed.", error);
-        updateSyncState(
-          "error",
-          error instanceof Error ? error.message : "حدث خطأ غير معروف.",
-        );
+        const message = getSyncErrorMessage(error);
+        console.error("Clinic data synchronization failed.", message, error);
+        updateSyncState("error", message);
       }
     } while (syncRequestedWhileRunning && navigator.onLine);
   })().finally(() => {

@@ -28,6 +28,7 @@ export default function UsersPage() {
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -84,6 +85,10 @@ export default function UsersPage() {
 
   const handleAddUser = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (password !== confirmPassword) {
+      setErrorMessage("كلمتا المرور غير متطابقتين");
+      return;
+    }
     if (!username.trim() || !fullName.trim() || password.length < 10) {
       setErrorMessage("أدخل الاسم واسم المستخدم وكلمة مرور من 10 أحرف على الأقل.");
       return;
@@ -115,6 +120,7 @@ export default function UsersPage() {
       setUsername("");
       setFullName("");
       setPassword("");
+      setConfirmPassword("");
       alert("تم إنشاء حساب الموظف. سلّمه اسم المستخدم وكلمة المرور.");
     } catch (error) {
       setErrorMessage(
@@ -221,6 +227,20 @@ export default function UsersPage() {
                   minLength={10}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
+                  className="w-full rounded-lg border p-2"
+                  autoComplete="new-password"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-gray-700">
+                  تأكيد كلمة المرور
+                </label>
+                <input
+                  type="password"
+                  required
+                  placeholder="أعد كتابة كلمة المرور"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
                   className="w-full rounded-lg border p-2"
                   autoComplete="new-password"
                 />

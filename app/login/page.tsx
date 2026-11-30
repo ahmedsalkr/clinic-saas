@@ -114,7 +114,7 @@ export default function LoginPage() {
       });
       if (sessionError) throw sessionError;
 
-      const profile = await getCurrentProfile();
+      const profile = await getCurrentProfile(true);
       if (!profile) {
         await supabase.auth.signOut({ scope: "local" });
         throw new Error("تعذر تحميل بيانات المركز. تحقق من إعداد قاعدة البيانات.");
@@ -123,6 +123,7 @@ export default function LoginPage() {
       cacheProfile(profile);
       localStorage.setItem("loginTime", new Date().toLocaleTimeString("ar-EG"));
       requestLegacyDataMigration(profile.role);
+      router.refresh();
       navigateTo("/", () => router.replace("/"));
     } catch (loginError) {
       setError(errorMessage(loginError));

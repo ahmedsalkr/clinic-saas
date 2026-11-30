@@ -43,6 +43,12 @@ interface WorkspaceContext {
   subscription_period_end: string | null;
 }
 
+interface LegacySupabaseSession {
+  storageKey: string;
+  accessToken: string;
+  refreshToken: string;
+}
+
 function isNetworkError(error: unknown) {
   return (
     error instanceof TypeError ||
@@ -50,6 +56,57 @@ function isNetworkError(error: unknown) {
       ["AuthRetryableFetchError", "FetchError"].includes(error.name))
   );
 }
+
+function isTransientAuthError(error: unknown) {
+  return (
+    isNetworkError(error) ||
+    (error instanceof Error && "status" in error && error.status === 429)
+  );
+}
+
+function isMissingAuthSessionError(error: unknown) {
+  return error instanceof Error && error.name === "AuthSessionMissingError";
+}
+
+function getLegacySupabaseSession(): LegacySupabaseSession | null {
+  if (typeof window === "undefined") return null;
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) return null;
+  const projectRef = new URL(url).hostname.split(".")[0];
+  const storageKey = `sb-${projectRef}-auth-token`;
+  const stored = localStorage.getItem(storageKey);
+  if (!stored) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stored);
+  } catch {
+    localStorage.removeItem(storageKey);
+    return null;
+  }
+
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    !("access_token" in parsed) ||
+    typeof parsed.access_token !== "string" ||
+    !("refresh_token" in parsed) ||
+    typeof parsed.refresh_token !== "string"
+  ) {
+    localStorage.removeItem(storageKey);
+    return null;
+  }
+
+  return {
+    storageKey,
+    accessToken: parsed.access_token,
+    refreshToken: parsed.refresh_token,
+  };
+}
+
+let currentProfileRequest: Promise<AppProfile | null> | null = null;
+let profileRequestVersion = 0;
 
 export function getCachedProfile(): AppProfile | null {
   if (typeof window === "undefined") return null;
@@ -107,6 +164,8 @@ export function cacheProfile(profile: AppProfile) {
 }
 
 export function clearCachedProfile() {
+  profileRequestVersion += 1;
+  currentProfileRequest = null;
   localStorage.removeItem(PROFILE_CACHE_KEY);
   localStorage.removeItem("clinic:active-id");
   localStorage.removeItem("userRole");
@@ -114,23 +173,96 @@ export function clearCachedProfile() {
   localStorage.removeItem("loginTime");
 }
 
-export async function getCurrentProfile(): Promise<AppProfile | null> {
+export function getCurrentProfile(forceRefresh = false): Promise<AppProfile | null> {
+  if (!forceRefresh && currentProfileRequest) return currentProfileRequest;
+
+  const requestVersion = ++profileRequestVersion;
+  const request = loadCurrentProfile(requestVersion);
+  currentProfileRequest = request;
+  request.then(
+    () => {
+      if (currentProfileRequest === request) currentProfileRequest = null;
+    },
+    () => {
+      if (currentProfileRequest === request) currentProfileRequest = null;
+    },
+  );
+  return request;
+}
+
+function clearCachedProfileForRequest(requestVersion: number) {
+  if (requestVersion === profileRequestVersion) clearCachedProfile();
+}
+
+async function loadCurrentProfile(
+  requestVersion: number,
+): Promise<AppProfile | null> {
   const cached = getCachedProfile();
   if (typeof navigator !== "undefined" && !navigator.onLine) return cached;
 
   const supabase = getSupabaseClient();
   try {
     const {
+      data: { session },
+      error: sessionError,
+    } = await supabase.auth.getSession();
+    if (sessionError) {
+      if (isMissingAuthSessionError(sessionError)) {
+        clearCachedProfileForRequest(requestVersion);
+        return null;
+      }
+      if (cached && isTransientAuthError(sessionError)) return cached;
+      throw sessionError;
+    }
+    if (!session) {
+      const legacySession = getLegacySupabaseSession();
+      if (!legacySession) {
+        clearCachedProfileForRequest(requestVersion);
+        return null;
+      }
+
+      const { data: migratedSession, error: migrationError } =
+        await supabase.auth.setSession({
+          access_token: legacySession.accessToken,
+          refresh_token: legacySession.refreshToken,
+        });
+      if (migrationError) {
+        if (cached && isTransientAuthError(migrationError)) return cached;
+        if (
+          isMissingAuthSessionError(migrationError) ||
+          (migrationError instanceof Error &&
+            "status" in migrationError &&
+            typeof migrationError.status === "number" &&
+            [400, 401].includes(migrationError.status))
+        ) {
+          localStorage.removeItem(legacySession.storageKey);
+          clearCachedProfileForRequest(requestVersion);
+          return null;
+        }
+        throw migrationError;
+      }
+      localStorage.removeItem(legacySession.storageKey);
+      if (!migratedSession.session) {
+        clearCachedProfileForRequest(requestVersion);
+        return null;
+      }
+    }
+
+    const {
       data: { user },
       error: userError,
     } = await supabase.auth.getUser();
 
     if (userError) {
-      if (cached && isNetworkError(userError)) return cached;
+      if (isMissingAuthSessionError(userError)) {
+        clearCachedProfileForRequest(requestVersion);
+        return null;
+      }
+      if (cached && isTransientAuthError(userError)) return cached;
       throw userError;
     }
     if (!user) {
-      clearCachedProfile();
+      clearCachedProfileForRequest(requestVersion);
       return null;
     }
 
@@ -141,7 +273,7 @@ export async function getCurrentProfile(): Promise<AppProfile | null> {
       .maybeSingle();
 
     if (error) {
-      if (cached && isNetworkError(error)) return cached;
+      if (cached && isTransientAuthError(error)) return cached;
       throw error;
     }
 
@@ -152,14 +284,14 @@ export async function getCurrentProfile(): Promise<AppProfile | null> {
       !profile.clinic_id ||
       (profile.role !== "admin" && profile.role !== "employee")
     ) {
-      clearCachedProfile();
+      clearCachedProfileForRequest(requestVersion);
       return null;
     }
 
     const { data: workspaceData, error: workspaceError } =
       await supabase.rpc("get_workspace_context");
     if (workspaceError) {
-      if (cached && isNetworkError(workspaceError)) return cached;
+      if (cached && isTransientAuthError(workspaceError)) return cached;
       throw workspaceError;
     }
 
@@ -167,7 +299,7 @@ export async function getCurrentProfile(): Promise<AppProfile | null> {
       Array.isArray(workspaceData) ? workspaceData[0] : workspaceData
     ) as WorkspaceContext | null;
     if (!workspace || workspace.clinic_id !== profile.clinic_id) {
-      clearCachedProfile();
+      clearCachedProfileForRequest(requestVersion);
       return null;
     }
 
@@ -188,10 +320,14 @@ export async function getCurrentProfile(): Promise<AppProfile | null> {
       seatCount: workspace.seat_count,
       subscriptionPeriodEnd: workspace.subscription_period_end,
     };
-    cacheProfile(currentProfile);
+    if (requestVersion === profileRequestVersion) cacheProfile(currentProfile);
     return currentProfile;
   } catch (error) {
-    if (cached && isNetworkError(error)) return cached;
+    if (isMissingAuthSessionError(error)) {
+      clearCachedProfileForRequest(requestVersion);
+      return null;
+    }
+    if (cached && isTransientAuthError(error)) return cached;
     throw error;
   }
 }

@@ -19,6 +19,8 @@ import {
   isSupabaseConfigured,
 } from "@/lib/supabase";
 import { syncClinicNow } from "@/app/offline-sync";
+import { labTests, medicalSupplies } from "@/lib/medical-data";
+import { getLocalDateString } from "@/lib/utils";
 
 interface Patient {
   id: string;
@@ -31,6 +33,7 @@ interface Patient {
   date: string;
   time: string;
   doctorName?: string;
+  procedureDetails?: string;
   room?: string;
   category?: string;
   addedBy?: string;
@@ -52,6 +55,7 @@ export default function Home() {
   const [selectedRoom, setSelectedRoom] = useState("");
   const [todayDate, setTodayDate] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [userRole, setUserRole] = useState<"admin" | "employee" | null>(null);
   const [loginTime, setLoginTime] = useState("");
   const [clinicName, setClinicName] = useState("");
   const [clinicPhone, setClinicPhone] = useState("");
@@ -62,8 +66,10 @@ export default function Home() {
   const [patientPhone, setPatientPhone] = useState("");
   const [patientAge, setPatientAge] = useState("");
   const [serviceType, setServiceType] = useState("كشف بطن");
+  const [serviceItem, setServiceItem] = useState("");
   const [servicePrice, setServicePrice] = useState("");
   const [selectedDoctorName, setSelectedDoctorName] = useState("");
+  const [procedureDetails, setProcedureDetails] = useState("");
 
   // حالات القوائم
   const [printData, setPrintData] = useState<Patient | null>(null);
@@ -77,6 +83,9 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
+    const refreshTodayDate = () => setTodayDate(getLocalDateString());
+    refreshTodayDate();
+    window.addEventListener("focus", refreshTodayDate);
     let realtimeChannel: ReturnType<
       ReturnType<typeof getSupabaseClient>["channel"]
     > | null = null;
@@ -95,12 +104,12 @@ export default function Home() {
         }
         cacheProfile(profile);
         setDisplayName(profile.fullName);
+        setUserRole(profile.role);
         setClinicName(profile.clinicName);
         setClinicPhone(profile.clinicPhone);
         setClinicAddress(profile.clinicAddress);
         setClinicLogoUrl(profile.clinicLogoUrl);
         setLoginTime(localStorage.getItem("loginTime") || "");
-        setTodayDate(new Date().toLocaleDateString("ar-EG"));
         refreshLocalData();
 
         if (profile.clinicId && isSupabaseConfigured()) {
@@ -139,6 +148,7 @@ export default function Home() {
 
     return () => {
       active = false;
+      window.removeEventListener("focus", refreshTodayDate);
       window.removeEventListener("clinic-data-updated", refreshLocalData);
       if (realtimeChannel) {
         void getSupabaseClient().removeChannel(realtimeChannel);
@@ -176,8 +186,18 @@ export default function Home() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!patientName || !servicePrice) {
-      alert("يرجى إدخال اسم المريض والسعر على الأقل");
+    const isCatalogService =
+      serviceType === "معمل" || serviceType === "مستلزمات";
+    if (
+      !patientName ||
+      !servicePrice ||
+      (isCatalogService && !serviceItem.trim())
+    ) {
+      alert(
+        isCatalogService
+          ? "يرجى إدخال اسم المريض والتحليل أو المستلزم والسعر"
+          : "يرجى إدخال اسم المريض والسعر على الأقل",
+      );
       return;
     }
 
@@ -190,15 +210,16 @@ export default function Home() {
       name: patientName,
       phone: patientPhone,
       age: patientAge,
-      service: serviceType,
+      service: isCatalogService ? serviceItem.trim() : serviceType,
       price: servicePrice,
       queueNumber,
-      date: now.toISOString().split("T")[0], // سيحفظ التاريخ بصيغة 2026-11-24
+      date: getLocalDateString(now),
       time: now.toLocaleTimeString("en-US", {
         hour: "2-digit",
         minute: "2-digit",
       }),
       doctorName: selectedDoctorName,
+      procedureDetails: procedureDetails.trim(),
       room: selectedRoom,
       category: serviceType,
       addedBy: localStorage.getItem("userName") || "مجهول",
@@ -209,6 +230,7 @@ export default function Home() {
     saveLocalRecords("patients", [...savedPatients, newPatient]);
 
     void syncClinicNow();
+    setTodayDate(newPatient.date);
     setPatientsList((currentPatients) => [newPatient, ...currentPatients]);
     setPrintData(newPatient);
 
@@ -218,8 +240,10 @@ export default function Home() {
     setPatientName("");
     setPatientPhone("");
     setPatientAge("");
+    setServiceItem("");
     setServicePrice("");
     setSelectedDoctorName("");
+    setProcedureDetails("");
     setSelectedRoom("");
     setPaymentMethod("كاش");
   };
@@ -290,10 +314,23 @@ const handleSwap = (patientToSwap: Patient) => {
     (p) => p.name.includes(searchTerm) || p.phone.includes(searchTerm),
   );
 
-  const todayStr = todayDate;
   const todayRevenue = patientsList
-    .filter((p) => p.date === todayStr)
+    .filter((p) => p.date === todayDate)
     .reduce((sum, p) => sum + Number(p.price), 0);
+  const serviceCatalog =
+    serviceType === "معمل"
+      ? labTests
+      : serviceType === "مستلزمات"
+        ? medicalSupplies
+        : null;
+  const procedureQuickOptions =
+    serviceType === "طوارئ"
+      ? ["خياطة جرح ٥ غرز", "إزالة دمل", "تنظيف جرح", "تغيير ضمادة"]
+      : serviceType === "معمل"
+        ? ["صورة دم كاملة CBC", "سكر صائم", "وظائف كبد"]
+        : serviceType === "مستلزمات"
+          ? ["غيار جروح", "صرف مستلزمات طبية", "تغيير ضمادة"]
+          : [];
 
   return (
     <>
@@ -328,14 +365,12 @@ const handleSwap = (patientToSwap: Patient) => {
               onClick={() => navigateTo("/admin", () => router.push("/admin"))}
               className="text-red-600 hover:underline font-bold"
             >
-              {typeof window !== "undefined" &&
-              localStorage.getItem("userRole") === "admin"
+              {userRole === "admin"
                 ? "لوحة التحكم (الجرد)"
                 : "تسجيل مصروفات"}
             </button>
             {/* أزرار المدير فقط */}
-            {typeof window !== "undefined" &&
-              localStorage.getItem("userRole") === "admin" && (
+            {userRole === "admin" && (
                 <>
                   <button
                     onClick={() => navigateTo("/users", () => router.push("/users"))}
@@ -531,8 +566,10 @@ const handleSwap = (patientToSwap: Patient) => {
                   value={serviceType}
                   onChange={(e) => {
                     setServiceType(e.target.value);
+                    setServiceItem("");
                     setServicePrice("");
                     setSelectedDoctorName("");
+                    setProcedureDetails("");
                     setSelectedRoom("");
                   }}
                   className="w-full border border-gray-300 rounded-lg p-2 mb-3"
@@ -551,15 +588,81 @@ const handleSwap = (patientToSwap: Patient) => {
                   </optgroup>
                 </select>
 
-                {/* قائمة الأطباء (تظهر للكشوفات والطوارئ) */}
-                {(serviceType.includes("كشف") || serviceType === "طوارئ" || serviceType === "معمل" || serviceType === "مستلزمات") && (
-              <div className="mt-2">
-                  <label className="block text-gray-700 font-semibold mb-1">الدكتور (اختياري)</label>
-                <select
+                {serviceCatalog && (
+                  <div className="mb-3">
+                    <label
+                      htmlFor="service-item"
+                      className="block text-gray-700 font-semibold mb-1"
+                    >
+                      {serviceType === "معمل" ? "اسم التحليل" : "اسم المستلزم"}
+                    </label>
+                    <input
+                      id="service-item"
+                      list="service-catalog-options"
+                      value={serviceItem}
                       onChange={(e) => {
-                        const selectedDoc = doctors.find((d) => (d.id && d.id === e.target.value) || d.name === e.target.value);
+                        const nextValue = e.target.value;
+                        const selectedItem = serviceCatalog.find(
+                          (item) => item.ar === nextValue,
+                        );
+                        const previousItem = serviceCatalog.find(
+                          (item) => item.ar === serviceItem,
+                        );
+                        setServiceItem(nextValue);
+                        if (selectedItem?.defaultPrice !== undefined) {
+                          setServicePrice(String(selectedItem.defaultPrice));
+                        } else if (previousItem?.defaultPrice !== undefined) {
+                          setServicePrice("");
+                        }
+                      }}
+                      className="w-full border border-gray-300 rounded-lg p-2"
+                      placeholder={
+                        serviceType === "معمل"
+                          ? "اختر تحليلاً أو اكتب اسماً مخصصاً"
+                          : "اختر مستلزماً أو اكتب اسماً مخصصاً"
+                      }
+                      required
+                    />
+                    <datalist id="service-catalog-options">
+                      {serviceCatalog.map((item) => (
+                        <option key={item.id} value={item.ar}>
+                          {item.en}
+                        </option>
+                      ))}
+                    </datalist>
+                  </div>
+                )}
+
+                {/* طبيب الإحالة أو الطبيب المسؤول */}
+                {(serviceType.includes("كشف") ||
+                  ["طوارئ", "معمل", "مستلزمات"].includes(serviceType)) && (
+              <div className="mt-2">
+                  <label
+                    htmlFor="ordering-doctor"
+                    className="block text-gray-700 font-semibold mb-1"
+                  >
+                    {serviceType === "معمل" || serviceType === "مستلزمات"
+                      ? "الدكتور المحول (اختياري)"
+                      : "الدكتور (اختياري)"}
+                  </label>
+                <select
+                      id="ordering-doctor"
+                      value={
+                        doctors.find(
+                          (doctor) => doctor.name === selectedDoctorName,
+                        )?.id ?? ""
+                      }
+                      onChange={(e) => {
+                        const selectedDoc = doctors.find(
+                          (doctor) => doctor.id === e.target.value,
+                        );
+                        const isCatalogService =
+                          serviceType === "معمل" ||
+                          serviceType === "مستلزمات";
                         if (selectedDoc) {
-                          setServicePrice(selectedDoc.price.toString());
+                          if (!isCatalogService) {
+                            setServicePrice(selectedDoc.price.toString());
+                          }
                           setSelectedDoctorName(selectedDoc.name);
                           setSelectedRoom(selectedDoc.room || "");
                         } else {
@@ -568,18 +671,17 @@ const handleSwap = (patientToSwap: Patient) => {
                         }
                       }}
                       className="w-full border border-gray-300 rounded-lg p-2 bg-blue-50"
-                      defaultValue=""
                     >
                       <option value="">-- بدون دكتور (تحويل خارجي) --</option>
                     {doctors
   .filter((d) => {
-    if (serviceType === "طوارئ") return true; // عرض الكل في الطوارئ
+    if (["طوارئ", "معمل", "مستلزمات"].includes(serviceType)) return true;
     // في الكشوفات، نقارن التخصص بعد إزالة المسافات الزائدة
     return d.specialty.trim() === serviceType.replace("كشف ", "").trim();
   })
   .map((doc, idx) => (
     // استخدمنا idx (رقم الترتيب) بدلاً من id كخطة بديلة
-    <option key={doc.id || idx} value={doc.id || doc.name}>
+    <option key={doc.id || idx} value={doc.id}>
       {doc.name} ({doc.specialty}) - {doc.price} ج.م
     </option>
   ))}
@@ -587,6 +689,38 @@ const handleSwap = (patientToSwap: Patient) => {
                   </div>
                 )}
               </div>
+
+              {["طوارئ", "معمل", "مستلزمات"].includes(serviceType) && (
+                <div>
+                  <label
+                    htmlFor="procedure-details"
+                    className="block text-gray-700 font-semibold mb-1"
+                  >
+                    تفاصيل الإجراء / الملاحظات
+                  </label>
+                  <textarea
+                    id="procedure-details"
+                    value={procedureDetails}
+                    onChange={(e) => setProcedureDetails(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg p-2"
+                    rows={3}
+                    dir="rtl"
+                    placeholder="اكتب تفاصيل الإجراء أو الملاحظات..."
+                  />
+                  <div className="mt-2 flex flex-wrap gap-2" dir="rtl">
+                    {procedureQuickOptions.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => setProcedureDetails(option)}
+                        className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-sm text-blue-700 hover:bg-blue-100"
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* السعر */}
               <div>
@@ -634,9 +768,7 @@ const handleSwap = (patientToSwap: Patient) => {
               <h2 className="text-2xl font-bold text-gray-800">سجل المرضى</h2>
 
               {/* عرض الإيرادات للمدير فقط */}
-              {typeof window !== "undefined" &&
-                localStorage.getItem("userRole") === "admin" &&
-                todayStr && (
+              {userRole === "admin" && todayDate && (
                   <div className="bg-green-100 text-green-800 px-4 py-2 rounded-lg font-bold">
                     إيرادات اليوم: {todayRevenue} ج.م
                   </div>
@@ -671,7 +803,19 @@ const handleSwap = (patientToSwap: Patient) => {
                         #{p.queueNumber}
                       </td>
                       <td className="p-3 border-b">{p.name}</td>
-                      <td className="p-3 border-b">{p.service}</td>
+                      <td className="p-3 border-b">
+                        <div>{p.service}</div>
+                        {p.doctorName && (
+                          <div className="text-xs text-gray-500">
+                            الدكتور: {p.doctorName}
+                          </div>
+                        )}
+                        {p.procedureDetails && (
+                          <div className="text-xs text-gray-500">
+                            التفاصيل: {p.procedureDetails}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3 border-b">{p.price} ج.م</td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.date}</td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.time}</td>
@@ -754,6 +898,12 @@ const handleSwap = (patientToSwap: Patient) => {
               <p style={{ margin: "3px 0" }}>
                 <strong>الخدمة:</strong> {printData.service}
               </p>
+              {printData.procedureDetails && (
+                <p style={{ margin: "3px 0" }}>
+                  <strong>تفاصيل الإجراء / الملاحظات:</strong>{" "}
+                  {printData.procedureDetails}
+                </p>
+              )}
               {/* ({printData.category}) */}
               <p style={{ margin: "3px 0" }}>
                 <strong>التاريخ:</strong> {printData.date}
