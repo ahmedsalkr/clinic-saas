@@ -9,6 +9,10 @@ import {
 } from "@/lib/auth";
 import { navigateTo } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
+import {
+  useLanguage,
+  useTranslations,
+} from "@/components/LanguageProvider";
 
 interface ClinicResponse {
   error?: string;
@@ -30,6 +34,8 @@ async function fileToBase64(file: File) {
 
 export default function ClinicSettingsPage() {
   const router = useRouter();
+  const t = useTranslations();
+  const { direction } = useLanguage();
   const [clinicCode, setClinicCode] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -55,14 +61,14 @@ export default function ClinicSettingsPage() {
           await getSupabaseClient().auth.getSession();
         if (sessionError) throw sessionError;
         const token = data.session?.access_token;
-        if (!token) throw new Error("انتهت الجلسة. سجّل الدخول مجدداً.");
+        if (!token) throw new Error(t("settings.sessionExpired"));
 
         const response = await fetch("/api/clinic/profile", {
           headers: { Authorization: `Bearer ${token}` },
         });
         const result = (await response.json()) as ClinicResponse;
         if (!response.ok || !result.clinic) {
-          throw new Error(result.error || "تعذر تحميل بيانات المركز.");
+          throw new Error(result.error || t("settings.loadError"));
         }
         setClinicCode(result.clinic.code);
         setName(result.clinic.name);
@@ -72,7 +78,7 @@ export default function ClinicSettingsPage() {
       } catch (error) {
         if (active) {
           setErrorMessage(
-            error instanceof Error ? error.message : "تعذر تحميل بيانات المركز.",
+            error instanceof Error ? error.message : t("settings.loadError"),
           );
         }
       } finally {
@@ -83,7 +89,7 @@ export default function ClinicSettingsPage() {
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, t]);
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -94,7 +100,7 @@ export default function ClinicSettingsPage() {
         await getSupabaseClient().auth.getSession();
       if (sessionError) throw sessionError;
       const token = data.session?.access_token;
-      if (!token) throw new Error("انتهت الجلسة. سجّل الدخول مجدداً.");
+      if (!token) throw new Error(t("settings.sessionExpired"));
 
       const logo = logoFile
         ? { mimeType: logoFile.type, base64: await fileToBase64(logoFile) }
@@ -109,7 +115,7 @@ export default function ClinicSettingsPage() {
       });
       const result = (await response.json()) as ClinicResponse;
       if (!response.ok || !result.clinic) {
-        throw new Error(result.error || "تعذر حفظ بيانات المركز.");
+        throw new Error(result.error || t("settings.saveError"));
       }
       setName(result.clinic.name);
       setPhone(result.clinic.phone);
@@ -126,10 +132,10 @@ export default function ClinicSettingsPage() {
           clinicLogoUrl: result.clinic.logo_url,
         });
       }
-      alert("تم حفظ بيانات المركز.");
+      alert(t("settings.saved"));
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "تعذر حفظ بيانات المركز.",
+        error instanceof Error ? error.message : t("settings.saveError"),
       );
     } finally {
       setIsSaving(false);
@@ -137,19 +143,23 @@ export default function ClinicSettingsPage() {
   };
 
   if (isLoading) {
-    return <p dir="rtl" className="p-8">جارٍ تحميل الإعدادات...</p>;
+    return (
+      <p dir={direction} className="p-8">
+        {t("settings.loading")}
+      </p>
+    );
   }
 
   return (
-    <main dir="rtl" className="min-h-screen bg-gray-100 p-4 sm:p-8">
+    <main dir={direction} className="min-h-screen bg-gray-100 p-4 sm:p-8">
       <div className="mx-auto max-w-2xl space-y-5">
         <header className="flex items-center justify-between rounded-xl bg-white p-5 shadow-sm">
-          <h1 className="text-xl font-bold">بيانات المركز</h1>
+          <h1 className="text-xl font-bold">{t("settings.title")}</h1>
           <button
             onClick={() => router.push("/")}
             className="font-semibold text-blue-700 hover:underline"
           >
-            الرئيسية
+            {t("settings.home")}
           </button>
         </header>
         {errorMessage && (
@@ -159,18 +169,21 @@ export default function ClinicSettingsPage() {
         )}
         <form onSubmit={save} className="space-y-4 rounded-xl bg-white p-6 shadow">
           <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
-            رمز المركز لتسجيل دخول الموظفين: <strong dir="ltr">{clinicCode}</strong>
+            {t("settings.clinicCodeHint")}{" "}
+            <strong dir="ltr">{clinicCode}</strong>
           </p>
           {logoUrl && (
             <div
               role="img"
-              aria-label="شعار المركز"
+              aria-label={t("settings.logoAlt")}
               className="h-24 w-24 rounded-lg border bg-contain bg-center bg-no-repeat"
               style={{ backgroundImage: `url("${logoUrl}")` }}
             />
           )}
           <label className="block">
-            <span className="mb-1 block font-semibold">اسم المركز</span>
+            <span className="mb-1 block font-semibold">
+              {t("settings.clinicName")}
+            </span>
             <input
               required
               maxLength={120}
@@ -180,7 +193,7 @@ export default function ClinicSettingsPage() {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block font-semibold">هاتف المركز</span>
+            <span className="mb-1 block font-semibold">{t("settings.phone")}</span>
             <input
               required
               type="tel"
@@ -191,7 +204,7 @@ export default function ClinicSettingsPage() {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block font-semibold">العنوان</span>
+            <span className="mb-1 block font-semibold">{t("settings.address")}</span>
             <input
               maxLength={240}
               value={address}
@@ -200,7 +213,9 @@ export default function ClinicSettingsPage() {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block font-semibold">تغيير الشعار</span>
+            <span className="mb-1 block font-semibold">
+              {t("settings.changeLogo")}
+            </span>
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
@@ -212,7 +227,7 @@ export default function ClinicSettingsPage() {
             disabled={isSaving}
             className="w-full rounded-lg bg-blue-700 py-3 font-bold text-white disabled:opacity-50"
           >
-            {isSaving ? "جارٍ الحفظ..." : "حفظ البيانات"}
+            {isSaving ? t("settings.saving") : t("settings.save")}
           </button>
         </form>
       </div>

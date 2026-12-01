@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   cacheProfile,
@@ -8,7 +8,10 @@ import {
 } from "@/lib/auth";
 import { navigateTo } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
-import { useTranslations } from "@/components/LanguageProvider";
+import {
+  useLanguage,
+  useTranslations,
+} from "@/components/LanguageProvider";
 
 interface User {
   id: string;
@@ -26,6 +29,7 @@ interface UsersResponse {
 export default function UsersPage() {
   const router = useRouter();
   const t = useTranslations();
+  const { direction } = useLanguage();
   const [users, setUsers] = useState<User[]>([]);
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
@@ -36,22 +40,22 @@ export default function UsersPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     const { data, error: sessionError } =
       await getSupabaseClient().auth.getSession();
     if (sessionError) throw sessionError;
     const accessToken = data.session?.access_token;
-    if (!accessToken) throw new Error("انتهت الجلسة. سجّل الدخول مجدداً.");
+    if (!accessToken) throw new Error(t("users.sessionExpired"));
 
     const response = await fetch("/api/admin/users", {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     const result = (await response.json()) as UsersResponse;
     if (!response.ok) {
-      throw new Error(result.error || "تعذر تحميل المستخدمين.");
+      throw new Error(result.error || t("users.loadError"));
     }
     setUsers(result.users ?? []);
-  };
+  }, [t]);
 
   useEffect(() => {
     let active = true;
@@ -59,7 +63,7 @@ export default function UsersPage() {
       .then(async (profile) => {
         if (!active) return;
         if (!profile || profile.role !== "admin") {
-          alert("ليس لديك صلاحية للوصول لهذه الصفحة");
+          alert(t("users.permissionDenied"));
           navigateTo("/", () => router.replace("/"));
           return;
         }
@@ -69,7 +73,7 @@ export default function UsersPage() {
         } catch (error) {
           if (active) {
             setErrorMessage(
-              error instanceof Error ? error.message : "تعذر تحميل المستخدمين.",
+              error instanceof Error ? error.message : t("users.loadError"),
             );
           }
         } finally {
@@ -84,16 +88,16 @@ export default function UsersPage() {
     return () => {
       active = false;
     };
-  }, [router, t]);
+  }, [loadUsers, router, t]);
 
   const handleAddUser = async (event: React.FormEvent) => {
     event.preventDefault();
     if (password !== confirmPassword) {
-      setErrorMessage("كلمتا المرور غير متطابقتين");
+      setErrorMessage(t("users.passwordMismatch"));
       return;
     }
     if (!username.trim() || !fullName.trim() || password.length < 10) {
-      setErrorMessage("أدخل الاسم واسم المستخدم وكلمة مرور من 10 أحرف على الأقل.");
+      setErrorMessage(t("users.requiredFields"));
       return;
     }
 
@@ -104,7 +108,7 @@ export default function UsersPage() {
         await getSupabaseClient().auth.getSession();
       if (sessionError) throw sessionError;
       const accessToken = data.session?.access_token;
-      if (!accessToken) throw new Error("انتهت الجلسة. سجّل الدخول مجدداً.");
+      if (!accessToken) throw new Error(t("users.sessionExpired"));
 
       const response = await fetch("/api/admin/users", {
         method: "POST",
@@ -116,7 +120,7 @@ export default function UsersPage() {
       });
       const result = (await response.json()) as UsersResponse;
       if (!response.ok) {
-        throw new Error(result.error || "تعذرت دعوة المستخدم.");
+        throw new Error(result.error || t("users.invitationError"));
       }
 
       await loadUsers();
@@ -124,10 +128,10 @@ export default function UsersPage() {
       setFullName("");
       setPassword("");
       setConfirmPassword("");
-      alert("تم إنشاء حساب الموظف. سلّمه اسم المستخدم وكلمة المرور.");
+      alert(t("users.created"));
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "تعذرت دعوة المستخدم.",
+        error instanceof Error ? error.message : t("users.invitationError"),
       );
     } finally {
       setIsSaving(false);
@@ -135,7 +139,11 @@ export default function UsersPage() {
   };
 
   const deleteUser = async (user: User) => {
-    if (!confirm(`هل تريد حذف حساب ${user.fullName || user.username}؟`)) return;
+    if (
+      !confirm(`${t("users.deleteConfirm")} ${user.fullName || user.username}?`)
+    ) {
+      return;
+    }
 
     setErrorMessage("");
     try {
@@ -143,7 +151,7 @@ export default function UsersPage() {
         await getSupabaseClient().auth.getSession();
       if (sessionError) throw sessionError;
       const accessToken = data.session?.access_token;
-      if (!accessToken) throw new Error("انتهت الجلسة. سجّل الدخول مجدداً.");
+      if (!accessToken) throw new Error(t("users.sessionExpired"));
 
       const response = await fetch(
         `/api/admin/users?id=${encodeURIComponent(user.id)}`,
@@ -154,14 +162,14 @@ export default function UsersPage() {
       );
       const result = (await response.json()) as UsersResponse;
       if (!response.ok) {
-        throw new Error(result.error || "تعذر حذف المستخدم.");
+        throw new Error(result.error || t("users.deleteError"));
       }
       setUsers((currentUsers) =>
         currentUsers.filter((currentUser) => currentUser.id !== user.id),
       );
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "تعذر حذف المستخدم.",
+        error instanceof Error ? error.message : t("users.deleteError"),
       );
     }
   };
@@ -186,17 +194,17 @@ export default function UsersPage() {
   }
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-100 p-6">
+    <div dir={direction} className="min-h-screen bg-gray-100 p-6">
       <div className="mx-auto max-w-4xl space-y-6">
         <div className="flex items-center justify-between rounded-xl bg-white p-4 shadow-sm">
           <h1 className="text-2xl font-bold text-gray-800">
-            إدارة المستخدمين والصلاحيات
+            {t("users.title")}
           </h1>
           <button
             onClick={() => navigateTo("/", () => router.push("/"))}
             className="font-semibold text-blue-600 hover:underline"
           >
-            العودة للرئيسية
+            {t("users.backHome")}
           </button>
         </div>
 
@@ -208,11 +216,11 @@ export default function UsersPage() {
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
           <div className="h-fit rounded-xl bg-white p-6 shadow-md">
-            <h2 className="mb-4 text-xl font-bold">إنشاء حساب موظف</h2>
+            <h2 className="mb-4 text-xl font-bold">{t("users.createTitle")}</h2>
             <form onSubmit={handleAddUser} className="space-y-4">
               <div>
                 <label className="mb-1 block font-semibold text-gray-700">
-                  الاسم الحقيقي
+                  {t("users.fullName")}
                 </label>
                 <input
                   type="text"
@@ -226,7 +234,7 @@ export default function UsersPage() {
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-gray-700">
-                  اسم المستخدم
+                  {t("users.username")}
                 </label>
                 <input
                   required
@@ -241,7 +249,7 @@ export default function UsersPage() {
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-gray-700">
-                  كلمة المرور (10 أحرف على الأقل)
+                  {t("users.password")}
                 </label>
                 <input
                   type="password"
@@ -255,12 +263,12 @@ export default function UsersPage() {
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-gray-700">
-                  تأكيد كلمة المرور
+                  {t("users.confirmPassword")}
                 </label>
                 <input
                   type="password"
                   required
-                  placeholder="أعد كتابة كلمة المرور"
+                  placeholder={t("users.confirmPasswordPlaceholder")}
                   value={confirmPassword}
                   onChange={(event) => setConfirmPassword(event.target.value)}
                   className="w-full rounded-lg border p-2"
@@ -272,28 +280,28 @@ export default function UsersPage() {
                 disabled={isSaving}
                 className="w-full rounded-lg bg-blue-600 py-2 font-bold text-white disabled:opacity-50"
               >
-                {isSaving ? "جارٍ إنشاء الحساب..." : "إنشاء حساب الموظف"}
+                {isSaving ? t("users.creating") : t("users.create")}
               </button>
             </form>
           </div>
 
           <div className="rounded-xl bg-white p-6 shadow-md md:col-span-2">
-            <h2 className="mb-1 text-xl font-bold">قائمة المستخدمين</h2>
+            <h2 className="mb-1 text-xl font-bold">{t("users.listTitle")}</h2>
             <p className="mb-4 text-sm text-gray-600">
-              عدد المستخدمين: {users.length}
+              {t("users.count")} {users.length}
             </p>
             {isLoading ? (
-              <p>جارٍ تحميل المستخدمين...</p>
+              <p>{t("users.loading")}</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-right">
+                <table className="w-full text-start">
                   <thead>
                     <tr className="bg-gray-100">
-                      <th className="border-b p-3">الاسم</th>
-                      <th className="border-b p-3">اسم المستخدم</th>
-                      <th className="border-b p-3">الصلاحية</th>
-                      <th className="border-b p-3">الحالة</th>
-                      <th className="border-b p-3">إجراءات</th>
+                      <th className="border-b p-3">{t("users.nameColumn")}</th>
+                      <th className="border-b p-3">{t("users.usernameColumn")}</th>
+                      <th className="border-b p-3">{t("users.role")}</th>
+                      <th className="border-b p-3">{t("users.status")}</th>
+                      <th className="border-b p-3">{t("users.actionsColumn")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -302,10 +310,14 @@ export default function UsersPage() {
                         <td className="p-3 font-semibold">{user.fullName}</td>
                         <td className="p-3 text-gray-600">{user.username}</td>
                         <td className="p-3">
-                          {user.role === "admin" ? "مدير" : "موظف"}
+                          {user.role === "admin"
+                            ? t("users.admin")
+                            : t("users.employee")}
                         </td>
                         <td className="p-3">
-                          {user.active ? "نشط" : "غير نشط"}
+                          {user.active
+                            ? t("users.active")
+                            : t("users.inactive")}
                         </td>
                         <td className="p-3">
                           {user.role === "employee" && (
@@ -313,7 +325,7 @@ export default function UsersPage() {
                               onClick={() => void deleteUser(user)}
                               className="text-red-500 hover:underline"
                             >
-                              حذف
+                              {t("users.delete")}
                             </button>
                           )}
                         </td>
@@ -322,7 +334,7 @@ export default function UsersPage() {
                     {users.length === 0 && (
                       <tr>
                         <td colSpan={5} className="p-6 text-center text-gray-500">
-                          لا يوجد مستخدمون.
+                          {t("users.noUsers")}
                         </td>
                       </tr>
                     )}

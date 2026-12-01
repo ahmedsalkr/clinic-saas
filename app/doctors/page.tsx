@@ -8,7 +8,11 @@ import {
 } from "@/lib/auth";
 import { readLocalRecords, saveLocalRecords } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
-import { useTranslations } from "@/components/LanguageProvider";
+import {
+  useLanguage,
+  useTranslations,
+  type TranslationKey,
+} from "@/components/LanguageProvider";
 
 interface Doctor {
   id: string;
@@ -19,16 +23,47 @@ interface Doctor {
   room: string;
 }
 
+const specialtyTranslationKeys: Record<string, TranslationKey> = {
+  "باطنة عامة": "doctors.generalInternal",
+  "قلب وأوعية دموية": "doctors.cardiology",
+  "جهاز هضمي وكبد": "doctors.gastroenterology",
+  "صدر وحساسية": "doctors.pulmonology",
+  كلى: "doctors.nephrology",
+  "غدد صماء وسكر": "doctors.endocrinology",
+  "روماتيزم ومناعة": "doctors.rheumatology",
+  أورام: "doctors.oncology",
+  "أمراض دم": "doctors.hematology",
+  "جراحة عامة": "doctors.generalSurgery",
+  عظام: "doctors.orthopedics",
+  "جراحة مخ وأعصاب": "doctors.neurosurgery",
+  "جراحة قلب وصدر": "doctors.cardiothoracicSurgery",
+  "جراحة أوعية دموية": "doctors.vascularSurgery",
+  "جراحة مسالك بولية": "doctors.urologySurgery",
+  "جراحة تجميل": "doctors.plasticSurgery",
+  أطفال: "doctors.pediatrics",
+  "نساء وتوليد": "doctors.obstetricsGynecology",
+  عيون: "doctors.ophthalmology",
+  "أنف وأذن وحنجرة": "doctors.otorhinolaryngology",
+  "جلدية وتناسلية": "doctors.dermatology",
+  "مسالك بولية": "doctors.urology",
+  أسنان: "doctors.dentistry",
+  "نفسية وعصبية": "doctors.psychiatry",
+  تخاطب: "doctors.speechTherapy",
+  "علاج طبيعي": "doctors.physiotherapy",
+  "تغذية علاجية": "doctors.clinicalNutrition",
+};
+
 export default function DoctorsPage() {
   const router = useRouter();
   const t = useTranslations();
+  const { direction } = useLanguage();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [profileError, setProfileError] = useState("");
   const [room, setRoom] = useState("");
 
   // حالات الإدخال
   const [name, setName] = useState("");
-  const [specialty, setSpecialty] = useState("بطن");
+  const [specialty, setSpecialty] = useState("باطنة عامة");
   const [phone, setPhone] = useState("");
   const [price, setPrice] = useState("");
 
@@ -64,7 +99,7 @@ export default function DoctorsPage() {
   const handleAddDoctor = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !price) {
-      alert("يرجى إدخال اسم الدكتور وسعر الكشف");
+      alert(t("doctors.required"));
       return;
     }
 
@@ -89,7 +124,7 @@ export default function DoctorsPage() {
   };
 
   const deleteDoctor = (id: string) => {
-    if (confirm("هل أنت متأكد من حذف هذا الدكتور؟")) {
+    if (confirm(t("doctors.deleteConfirm"))) {
       const updated = doctors.filter((d) => d.id !== id);
       setDoctors(updated);
       saveLocalRecords("doctors", updated);
@@ -116,143 +151,149 @@ export default function DoctorsPage() {
   }
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-100 p-6">
+    <div dir={direction} className="min-h-screen bg-gray-100 p-6">
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex justify-between items-center bg-white p-4 rounded-xl shadow-sm">
-          <h1 className="text-2xl font-bold text-gray-800">إدارة الأطباء</h1>
+          <h1 className="text-2xl font-bold text-gray-800">
+            {t("doctors.title")}
+          </h1>
           <button
             onClick={() => navigateTo("/", () => router.push("/"))}
             className="text-blue-600 hover:underline font-semibold"
           >
-            العودة للرئيسية
+            {t("doctors.backHome")}
           </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* نموذج الإضافة */}
           <div className="bg-white p-6 rounded-xl shadow-md h-fit">
-            <h2 className="text-xl font-bold mb-4">إضافة دكتور جديد</h2>
+            <h2 className="text-xl font-bold mb-4">{t("doctors.addTitle")}</h2>
             <form onSubmit={handleAddDoctor} className="space-y-4">
               <div>
                 <label className="block text-gray-700 font-semibold mb-1">
-                  اسم الدكتور
+                  {t("doctors.name")}
                 </label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full border rounded-lg p-2"
-                  placeholder="د. أحمد..."
+                  placeholder={t("doctors.namePlaceholder")}
                 />
               </div>
               <div>
                 <label className="block text-gray-700 font-semibold mb-1">
-                  التخصص
+                  {t("doctors.specialty")}
                 </label>
                 <select
                   value={specialty}
                   onChange={(e) => setSpecialty(e.target.value)}
                   className="w-full border rounded-lg p-2"
                 >
-                  <optgroup label="التخصصات الباطنية">
-                    <option value="باطنة عامة">باطنة عامة</option>
-                    <option value="قلب وأوعية دموية">قلب وأوعية دموية</option>
-                    <option value="جهاز هضمي وكبد">جهاز هضمي وكبد</option>
-                    <option value="صدر وحساسية">صدر وحساسية</option>
-                    <option value="كلى">كلى</option>
-                    <option value="غدد صماء وسكر">غدد صماء وسكر</option>
-                    <option value="روماتيزم ومناعة">روماتيزم ومناعة</option>
-                    <option value="أورام">أورام</option>
-                    <option value="أمراض دم">أمراض دم</option>
+                  <optgroup label={t("doctors.internalSpecialties")}>
+                    <option value="باطنة عامة">{t("doctors.generalInternal")}</option>
+                    <option value="قلب وأوعية دموية">{t("doctors.cardiology")}</option>
+                    <option value="جهاز هضمي وكبد">{t("doctors.gastroenterology")}</option>
+                    <option value="صدر وحساسية">{t("doctors.pulmonology")}</option>
+                    <option value="كلى">{t("doctors.nephrology")}</option>
+                    <option value="غدد صماء وسكر">{t("doctors.endocrinology")}</option>
+                    <option value="روماتيزم ومناعة">{t("doctors.rheumatology")}</option>
+                    <option value="أورام">{t("doctors.oncology")}</option>
+                    <option value="أمراض دم">{t("doctors.hematology")}</option>
                   </optgroup>
-                  <optgroup label="التخصصات الجراحية">
-                    <option value="جراحة عامة">جراحة عامة</option>
-                    <option value="عظام">عظام</option>
-                    <option value="جراحة مخ وأعصاب">جراحة مخ وأعصاب</option>
-                    <option value="جراحة قلب وصدر">جراحة قلب وصدر</option>
-                    <option value="جراحة أوعية دموية">جراحة أوعية دموية</option>
-                    <option value="جراحة مسالك بولية">جراحة مسالك بولية</option>
-                    <option value="جراحة تجميل">جراحة تجميل</option>
+                  <optgroup label={t("doctors.surgicalSpecialties")}>
+                    <option value="جراحة عامة">{t("doctors.generalSurgery")}</option>
+                    <option value="عظام">{t("doctors.orthopedics")}</option>
+                    <option value="جراحة مخ وأعصاب">{t("doctors.neurosurgery")}</option>
+                    <option value="جراحة قلب وصدر">{t("doctors.cardiothoracicSurgery")}</option>
+                    <option value="جراحة أوعية دموية">{t("doctors.vascularSurgery")}</option>
+                    <option value="جراحة مسالك بولية">{t("doctors.urologySurgery")}</option>
+                    <option value="جراحة تجميل">{t("doctors.plasticSurgery")}</option>
                   </optgroup>
-                  <optgroup label="تخصصات أخرى">
-                    <option value="أطفال">أطفال</option>
-                    <option value="نساء وتوليد">نساء وتوليد</option>
-                    <option value="عيون">عيون</option>
-                    <option value="أنف وأذن وحنجرة">أنف وأذن وحنجرة</option>
-                    <option value="جلدية وتناسلية">جلدية وتناسلية</option>
-                    <option value="مسالك بولية">مسالك بولية</option>
-                    <option value="أسنان">أسنان</option>
-                    <option value="نفسية وعصبية">نفسية وعصبية</option>
-                    <option value="تخاطب">تخاطب</option>
-                    <option value="علاج طبيعي">علاج طبيعي</option>
-                    <option value="تغذية علاجية">تغذية علاجية</option>
+                  <optgroup label={t("doctors.otherSpecialties")}>
+                    <option value="أطفال">{t("doctors.pediatrics")}</option>
+                    <option value="نساء وتوليد">{t("doctors.obstetricsGynecology")}</option>
+                    <option value="عيون">{t("doctors.ophthalmology")}</option>
+                    <option value="أنف وأذن وحنجرة">{t("doctors.otorhinolaryngology")}</option>
+                    <option value="جلدية وتناسلية">{t("doctors.dermatology")}</option>
+                    <option value="مسالك بولية">{t("doctors.urology")}</option>
+                    <option value="أسنان">{t("doctors.dentistry")}</option>
+                    <option value="نفسية وعصبية">{t("doctors.psychiatry")}</option>
+                    <option value="تخاطب">{t("doctors.speechTherapy")}</option>
+                    <option value="علاج طبيعي">{t("doctors.physiotherapy")}</option>
+                    <option value="تغذية علاجية">{t("doctors.clinicalNutrition")}</option>
                   </optgroup>
                 </select>
               </div>
               <div>
                 <label className="block text-gray-700 font-semibold mb-1">
-                  رقم التواصل
+                  {t("doctors.phone")}
                 </label>
                 <input
                   type="text"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   className="w-full border rounded-lg p-2"
-                  placeholder="01xxxxxxxxx"
+                  placeholder={t("doctors.phonePlaceholder")}
                 />
               </div>
               <div>
                 <label className="block text-gray-700 font-semibold mb-1">
-                  سعر الكشف (ج.م)
+                  {t("doctors.consultationPrice")}
                 </label>
                 <input
                   type="number"
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                   className="w-full border rounded-lg p-2"
-                  placeholder="مثال: 150"
+                  placeholder={t("doctors.pricePlaceholder")}
                 />
               </div>
               <div>
                 <label className="block text-gray-700 font-semibold mb-1">
-                  رقم الغرفة
+                  {t("doctors.room")}
                 </label>
                 <input
                   type="text"
                   value={room}
                   onChange={(e) => setRoom(e.target.value)}
                   className="w-full border rounded-lg p-2"
-                  placeholder="مثال: غرفة 1 أو A"
+                  placeholder={t("doctors.roomPlaceholder")}
                 />
               </div>
               <button
                 type="submit"
                 className="w-full bg-blue-600 text-white font-bold py-2 rounded-lg"
               >
-                حفظ
+                {t("doctors.save")}
               </button>
             </form>
           </div>
 
           {/* جدول عرض الأطباء */}
           <div className="md:col-span-2 bg-white p-6 rounded-xl shadow-md">
-            <h2 className="text-xl font-bold mb-4">قائمة الأطباء</h2>
+            <h2 className="text-xl font-bold mb-4">{t("doctors.listTitle")}</h2>
             <div className="overflow-x-auto">
-              <table className="w-full text-right">
+              <table className="w-full text-start">
                 <thead>
                   <tr className="bg-gray-100">
-                    <th className="p-3 border-b">الاسم</th>
-                    <th className="p-3 border-b">التخصص</th>
-                    <th className="p-3 border-b">الغرفة</th>
-                    <th className="p-3 border-b">السعر</th>
-                    <th className="p-3 border-b">إجراءات</th>
+                    <th className="p-3 border-b">{t("doctors.nameColumn")}</th>
+                    <th className="p-3 border-b">{t("doctors.specialtyColumn")}</th>
+                    <th className="p-3 border-b">{t("doctors.roomColumn")}</th>
+                    <th className="p-3 border-b">{t("doctors.priceColumn")}</th>
+                    <th className="p-3 border-b">{t("doctors.actionsColumn")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {doctors.map((doc) => (
                     <tr key={doc.id} className="hover:bg-gray-50 border-b">
                       <td className="p-3 font-semibold">{doc.name}</td>
-                      <td className="p-3 text-gray-600">{doc.specialty}</td>
+                      <td className="p-3 text-gray-600">
+                        {specialtyTranslationKeys[doc.specialty]
+                          ? t(specialtyTranslationKeys[doc.specialty])
+                          : doc.specialty}
+                      </td>
                       <td className="p-3 text-gray-600">{doc.room}</td>
                       <td className="p-3 font-bold text-green-600">
                         {doc.price} ج.م
@@ -262,15 +303,15 @@ export default function DoctorsPage() {
                           onClick={() => deleteDoctor(doc.id)}
                           className="text-red-500 hover:underline"
                         >
-                          حذف
+                          {t("doctors.delete")}
                         </button>
                       </td>
                     </tr>
                   ))}
                   {doctors.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="text-center p-4 text-gray-500">
-                        لا يوجد أطباء مسجلين بعد
+                      <td colSpan={5} className="text-center p-4 text-gray-500">
+                        {t("doctors.noDoctors")}
                       </td>
                     </tr>
                   )}
