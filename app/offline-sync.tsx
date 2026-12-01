@@ -6,8 +6,16 @@ import {
   syncClinicData,
 } from "@/lib/clinic-sync";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import { useTranslations } from "@/components/LanguageProvider";
 
-type SyncStatus = "idle" | "offline" | "setup" | "syncing" | "synced" | "error";
+type SyncStatus =
+  | "idle"
+  | "offline"
+  | "setup"
+  | "syncing"
+  | "synced"
+  | "pending"
+  | "error";
 
 interface SyncState {
   status: SyncStatus;
@@ -39,7 +47,7 @@ function updateSyncState(status: SyncStatus, message = "") {
 
 function getSyncErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
-  if (!error || typeof error !== "object") return "حدث خطأ غير معروف.";
+  if (!error || typeof error !== "object") return "Unknown synchronization error.";
 
   const message = Reflect.get(error, "message");
   if (typeof message === "string" && message) return message;
@@ -52,7 +60,7 @@ function getSyncErrorMessage(error: unknown) {
     );
   return details.length > 0
     ? details.join(" — ")
-    : "حدث خطأ غير معروف.";
+    : "Unknown synchronization error.";
 }
 
 function subscribe(listener: () => void) {
@@ -92,16 +100,15 @@ async function runSync() {
         }
 
         const pendingCount = getPendingChangesCount();
-        updateSyncState(
-          pendingCount === 0 ? "synced" : "error",
-          pendingCount === 0
-            ? ""
-            : `${pendingCount} تغييرًا ما زال في انتظار المزامنة.`,
-        );
+        if (pendingCount === 0) {
+          updateSyncState("synced");
+        } else {
+          updateSyncState("pending", String(pendingCount));
+        }
       } catch (error) {
         const message = getSyncErrorMessage(error);
         console.error("Clinic data synchronization failed.", message, error);
-        updateSyncState("error", message);
+        updateSyncState("error");
         syncRequestedWhileRunning = false;
       }
     } while (syncRequestedWhileRunning && navigator.onLine);
@@ -116,18 +123,23 @@ export function syncClinicNow() {
   return runSync();
 }
 
-function getStatusText(state: SyncState) {
+function getStatusText(
+  state: SyncState,
+  t: ReturnType<typeof useTranslations>,
+) {
   switch (state.status) {
     case "offline":
-      return "غير متصل — التغييرات محفوظة محليًا وستُزامن عند عودة الاتصال.";
+      return t("sync.offline");
     case "setup":
-      return "المزامنة غير مهيأة. أضف إعدادات Supabase إلى ملف البيئة.";
+      return t("sync.setup");
     case "syncing":
-      return "جارٍ مزامنة البيانات...";
+      return t("sync.syncing");
     case "synced":
-      return "تمت مزامنة البيانات.";
+      return t("sync.synced");
+    case "pending":
+      return t("sync.pendingChanges", { count: state.message });
     case "error":
-      return `تعذرت المزامنة: ${state.message}`;
+      return t("sync.error");
     default:
       return "";
   }
@@ -135,6 +147,7 @@ function getStatusText(state: SyncState) {
 
 export default function OfflineSync() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const t = useTranslations();
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
@@ -168,7 +181,7 @@ export default function OfflineSync() {
     };
   }, []);
 
-  const text = getStatusText(state);
+  const text = getStatusText(state, t);
   if (!text) return null;
 
   return (
