@@ -17,6 +17,7 @@ import {
 } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
+import { useNavigationLoading } from "@/lib/navigation-context";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 
@@ -60,6 +61,7 @@ export default function LoginPage() {
   const t = useTranslations();
   const { language } = useLanguage();
   const { isNavigating, navigate } = useSafeNavigation();
+  const { beginLoading } = useNavigationLoading();
   const [clinicCode, setClinicCode] = useState("");
   const [usernameOrEmail, setUsernameOrEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -103,6 +105,7 @@ export default function LoginPage() {
       return;
     }
 
+    const stopLoading = beginLoading();
     setIsSubmitting(true);
     try {
       const identity = usernameOrEmail.trim();
@@ -140,6 +143,7 @@ export default function LoginPage() {
       setError(errorMessage(loginError, t("common.unknownError")));
     } finally {
       setIsSubmitting(false);
+      stopLoading();
     }
   };
 

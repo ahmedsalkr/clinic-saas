@@ -15,6 +15,7 @@ import {
 } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
+import { useNavigationLoading } from "@/lib/navigation-context";
 import {
   getSupabaseClient,
   isSupabaseConfigured,
@@ -114,6 +115,7 @@ function translatePaymentMethod(
 export default function Home() {
   const router = useRouter();
   const { isNavigating, navigate } = useSafeNavigation();
+  const { beginLoading } = useNavigationLoading();
   const t = useTranslations();
   const { language, direction } = useLanguage();
   const [activeTab, setActiveTab] = useState<"register" | "list">("register");
@@ -128,6 +130,10 @@ export default function Home() {
   const [clinicAddress, setClinicAddress] = useState("");
   const [clinicLogoUrl, setClinicLogoUrl] = useState<string | null>(null);
   const [profileLoadError, setProfileLoadError] = useState("");
+  const [isSavingPatient, setIsSavingPatient] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const patientSubmitStarted = useRef(false);
+  const signOutStarted = useRef(false);
   // حالات إدخال المريض
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
@@ -254,7 +260,7 @@ export default function Home() {
     return `${stationId}-${currentQueue.toString().padStart(3, "0")}`;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const isCatalogService =
       serviceType === "معمل" || serviceType === "مستلزمات";
@@ -270,52 +276,67 @@ export default function Home() {
       );
       return;
     }
+    if (patientSubmitStarted.current) return;
 
-    const now = new Date();
+    patientSubmitStarted.current = true;
+    const stopLoading = beginLoading();
+    setIsSavingPatient(true);
 
-    const queueNumber = getQueueNumber(serviceType);
+    try {
+      const now = new Date();
 
-    const newPatient: Patient = {
-      id: crypto.randomUUID(),
-      name: patientName,
-      phone: patientPhone,
-      age: patientAge,
-      service: isCatalogService ? serviceItem.trim() : serviceType,
-      price: servicePrice,
-      queueNumber,
-      date: getLocalDateString(now),
-      time: now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      doctorName: selectedDoctorName,
-      procedureDetails: procedureDetails.trim(),
-      room: selectedRoom,
-      category: serviceType,
-      addedBy: localStorage.getItem("userName") || t("dashboard.unknown"),
-      paymentMethod: paymentMethod,
-    };
+      const queueNumber = getQueueNumber(serviceType);
 
-    const savedPatients = readLocalRecords("patients");
-    saveLocalRecords("patients", [...savedPatients, newPatient]);
+      const newPatient: Patient = {
+        id: crypto.randomUUID(),
+        name: patientName,
+        phone: patientPhone,
+        age: patientAge,
+        service: isCatalogService ? serviceItem.trim() : serviceType,
+        price: servicePrice,
+        queueNumber,
+        date: getLocalDateString(now),
+        time: now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        doctorName: selectedDoctorName,
+        procedureDetails: procedureDetails.trim(),
+        room: selectedRoom,
+        category: serviceType,
+        addedBy: localStorage.getItem("userName") || t("dashboard.unknown"),
+        paymentMethod: paymentMethod,
+      };
 
-    void syncClinicNow();
-    setTodayDate(newPatient.date);
-    setPatientsList((currentPatients) => [newPatient, ...currentPatients]);
-    setPrintData(newPatient);
+      const savedPatients = readLocalRecords("patients");
+      saveLocalRecords("patients", [...savedPatients, newPatient]);
 
-    setTimeout(() => window.print(), 500);
+      void syncClinicNow();
+      setTodayDate(newPatient.date);
+      setPatientsList((currentPatients) => [newPatient, ...currentPatients]);
+      setPrintData(newPatient);
 
-    // تفريغ الحقول
-    setPatientName("");
-    setPatientPhone("");
-    setPatientAge("");
-    setServiceItem("");
-    setServicePrice("");
-    setSelectedDoctorName("");
-    setProcedureDetails("");
-    setSelectedRoom("");
-    setPaymentMethod("كاش");
+      setPatientName("");
+      setPatientPhone("");
+      setPatientAge("");
+      setServiceItem("");
+      setServicePrice("");
+      setSelectedDoctorName("");
+      setProcedureDetails("");
+      setSelectedRoom("");
+      setPaymentMethod("كاش");
+
+      // Allow the print view to render before opening the print dialog.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 500));
+      window.print();
+    } catch (error) {
+      console.error("Unable to save and print the patient record.", error);
+      alert(t("dashboard.savePatientError"));
+    } finally {
+      patientSubmitStarted.current = false;
+      setIsSavingPatient(false);
+      stopLoading();
+    }
   };
 
   // دالة استرجاع المبلغ (إلغاء الكشف)
@@ -517,17 +538,34 @@ const handleSwap = (patientToSwap: Patient) => {
 
             {/* زر تسجيل الخروج (للجميع) */}
             <button
-              disabled={isNavigating}
+              disabled={isNavigating || isSigningOut}
               onClick={async () => {
-                const { error } = await getSupabaseClient().auth.signOut({
-                  scope: "local",
-                });
-                if (error) {
-                  alert(`${t("dashboard.logoutError")} ${error.message}`);
-                  return;
+                if (signOutStarted.current) return;
+                signOutStarted.current = true;
+                setIsSigningOut(true);
+                const stopLoading = beginLoading();
+                try {
+                  const { error } = await getSupabaseClient().auth.signOut({
+                    scope: "local",
+                  });
+                  if (error) {
+                    alert(`${t("dashboard.logoutError")} ${error.message}`);
+                    return;
+                  }
+                  clearCachedProfile();
+                  navigate("/login");
+                } catch (error) {
+                  const detail =
+                    error instanceof Error
+                      ? error.message
+                      : t("common.unknownError");
+                  console.error("Unable to sign out.", error);
+                  alert(`${t("dashboard.logoutError")} ${detail}`);
+                } finally {
+                  stopLoading();
+                  signOutStarted.current = false;
+                  setIsSigningOut(false);
                 }
-                clearCachedProfile();
-                navigate("/login");
               }}
               className="text-red-500 hover:underline"
             >
@@ -975,6 +1013,7 @@ const handleSwap = (patientToSwap: Patient) => {
               {/* زر الحفظ */}
               <button
                 type="submit"
+                disabled={isSavingPatient || isNavigating}
                 className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg transition"
               >
                 {t("dashboard.saveAndPrint")}
