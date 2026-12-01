@@ -5,6 +5,7 @@ import OfflineSync from "./offline-sync";
 import ServiceWorkerRegister from "./service-worker-register";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { LanguageProvider } from "@/components/LanguageProvider";
+import AuthSessionListener from "@/components/AuthSessionListener";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <header className="sticky top-0 z-50 flex w-full justify-end border-b border-gray-200 bg-white/95 px-4 py-2 shadow-sm print:hidden">
             <LanguageSwitcher />
           </header>
+          <AuthSessionListener />
           <ServiceWorkerRegister />
           <OfflineSync />
           {children}

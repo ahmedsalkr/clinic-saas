@@ -58,17 +58,45 @@ function isNetworkError(error: unknown) {
 }
 
 function isTransientAuthError(error: unknown) {
+  if (!(error instanceof Error)) return false;
+
+  const status =
+    "status" in error && typeof error.status === "number"
+      ? error.status
+      : undefined;
+  const code =
+    "code" in error && typeof error.code === "string" ? error.code : undefined;
+
   return (
     isNetworkError(error) ||
-    (error instanceof Error && "status" in error && error.status === 429)
+    [408, 425, 429].includes(status ?? 0) ||
+    (status !== undefined && status >= 500) ||
+    code === "refresh_token_already_used"
   );
 }
 
 function isUnauthenticatedAuthError(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "AuthSessionMissingError") return true;
+
+  const code =
+    "code" in error && typeof error.code === "string" ? error.code : undefined;
   return (
-    error instanceof Error &&
-    (error.name === "AuthSessionMissingError" ||
-      ("status" in error && error.status === 401))
+    ["refresh_token_not_found", "session_expired", "session_not_found"].includes(
+      code ?? "",
+    ) ||
+    ("status" in error && error.status === 401)
+  );
+}
+
+function isUnauthorizedAccessTokenError(error: unknown) {
+  if (!(error instanceof Error)) return false;
+
+  const code =
+    "code" in error && typeof error.code === "string" ? error.code : undefined;
+  return (
+    code === "bad_jwt" ||
+    ("status" in error && error.status === 401)
   );
 }
 
@@ -246,10 +274,31 @@ async function loadCurrentProfile(
       }
     }
 
-    const {
+    let {
       data: { user },
       error: userError,
     } = await supabase.auth.getUser();
+
+    if (userError && isUnauthorizedAccessTokenError(userError)) {
+      const { data: refreshed, error: refreshError } =
+        await supabase.auth.refreshSession();
+      if (refreshError) {
+        if (cached && isTransientAuthError(refreshError)) return cached;
+        if (isUnauthenticatedAuthError(refreshError)) {
+          clearCachedProfileForRequest(requestVersion);
+          return null;
+        }
+        throw refreshError;
+      }
+      if (!refreshed.session) {
+        clearCachedProfileForRequest(requestVersion);
+        return null;
+      }
+
+      const retryResult = await supabase.auth.getUser();
+      user = retryResult.data.user;
+      userError = retryResult.error;
+    }
 
     if (userError) {
       if (isUnauthenticatedAuthError(userError)) {
