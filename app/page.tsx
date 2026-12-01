@@ -14,6 +14,7 @@ import {
   saveLocalRecords,
 } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
+import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import {
   getSupabaseClient,
   isSupabaseConfigured,
@@ -112,6 +113,7 @@ function translatePaymentMethod(
 
 export default function Home() {
   const router = useRouter();
+  const { isNavigating, navigate } = useSafeNavigation();
   const t = useTranslations();
   const { language } = useLanguage();
   const [activeTab, setActiveTab] = useState<"register" | "list">("register");
@@ -473,7 +475,8 @@ const handleSwap = (patientToSwap: Patient) => {
           <div className="flex flex-wrap gap-3">
             {/* زر المصروفات (يظهر للجميع) */}
             <button
-              onClick={() => navigateTo("/admin", () => router.push("/admin"))}
+              disabled={isNavigating}
+              onClick={() => navigate("/admin")}
               className="text-red-600 hover:underline font-bold"
             >
               {userRole === "admin"
@@ -484,13 +487,15 @@ const handleSwap = (patientToSwap: Patient) => {
             {userRole === "admin" && (
                 <>
                   <button
-                    onClick={() => navigateTo("/users", () => router.push("/users"))}
+                    disabled={isNavigating}
+                    onClick={() => navigate("/users")}
                     className="text-orange-600 hover:underline font-bold"
                   >
                     {t("dashboard.users")}
                   </button>
                   <button
-                    onClick={() => navigateTo("/settings", () => router.push("/settings"))}
+                    disabled={isNavigating}
+                    onClick={() => navigate("/settings")}
                     className="text-teal-700 hover:underline font-bold"
                   >
                     {t("dashboard.clinicSettings")}
@@ -500,7 +505,8 @@ const handleSwap = (patientToSwap: Patient) => {
 
             {/* زر إدارة الأطباء (يمكن للمدير والموظف رؤيته إذا أردت، أو حذفه من هنا) */}
             <button
-              onClick={() => navigateTo("/doctors", () => router.push("/doctors"))}
+              disabled={isNavigating}
+              onClick={() => navigate("/doctors")}
               className="text-purple-600 hover:underline font-bold"
             >
               {t("dashboard.doctors")}
@@ -508,6 +514,7 @@ const handleSwap = (patientToSwap: Patient) => {
 
             {/* زر تسجيل الخروج (للجميع) */}
             <button
+              disabled={isNavigating}
               onClick={async () => {
                 const { error } = await getSupabaseClient().auth.signOut({
                   scope: "local",
@@ -517,7 +524,7 @@ const handleSwap = (patientToSwap: Patient) => {
                   return;
                 }
                 clearCachedProfile();
-                navigateTo("/login", () => router.push("/login"));
+                navigate("/login");
               }}
               className="text-red-500 hover:underline"
             >

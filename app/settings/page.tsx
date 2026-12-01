@@ -8,6 +8,7 @@ import {
   getCurrentProfile,
 } from "@/lib/auth";
 import { navigateTo } from "@/lib/navigation";
+import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   useLanguage,
@@ -34,6 +35,7 @@ async function fileToBase64(file: File) {
 
 export default function ClinicSettingsPage() {
   const router = useRouter();
+  const { isNavigating, navigate } = useSafeNavigation();
   const t = useTranslations();
   const { direction } = useLanguage();
   const [clinicCode, setClinicCode] = useState("");
@@ -156,7 +158,8 @@ export default function ClinicSettingsPage() {
         <header className="flex items-center justify-between rounded-xl bg-white p-5 shadow-sm">
           <h1 className="text-xl font-bold">{t("settings.title")}</h1>
           <button
-            onClick={() => router.push("/")}
+            disabled={isNavigating}
+            onClick={() => navigate("/")}
             className="font-semibold text-blue-700 hover:underline"
           >
             {t("settings.home")}

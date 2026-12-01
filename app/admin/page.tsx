@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth";
 import { readLocalRecords, saveLocalRecords } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
+import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 import { labTests, medicalSupplies } from "@/lib/medical-data";
 
@@ -45,6 +46,7 @@ export default function AdminDashboard() {
   const t = useTranslations();
   const { language } = useLanguage();
   const router = useRouter();
+  const { isNavigating, navigate } = useSafeNavigation();
   const [role, setRole] = useState<string | null>(null);
   const [profileError, setProfileError] = useState("");
   const [userName, setUserName] = useState("");
@@ -250,7 +252,11 @@ export default function AdminDashboard() {
           <h1 className="text-2xl font-bold text-gray-800 dark:text-white">
             {role === "admin" ? t("admin.title") : t("admin.expenseEntry")}
           </h1>
-          <button onClick={() => navigateTo("/", () => router.push("/"))} className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+          <button
+            disabled={isNavigating}
+            onClick={() => navigate("/")}
+            className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+          >
             {t("admin.backHome")}
           </button>
         </div>

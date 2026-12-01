@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth";
 import { readLocalRecords, saveLocalRecords } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
+import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import {
   useLanguage,
   useTranslations,
@@ -55,6 +56,7 @@ const specialtyTranslationKeys: Record<string, TranslationKey> = {
 
 export default function DoctorsPage() {
   const router = useRouter();
+  const { isNavigating, navigate } = useSafeNavigation();
   const t = useTranslations();
   const { direction } = useLanguage();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
@@ -158,7 +160,8 @@ export default function DoctorsPage() {
             {t("doctors.title")}
           </h1>
           <button
-            onClick={() => navigateTo("/", () => router.push("/"))}
+            disabled={isNavigating}
+            onClick={() => navigate("/")}
             className="text-blue-600 hover:underline font-semibold"
           >
             {t("doctors.backHome")}

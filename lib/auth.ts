@@ -139,6 +139,21 @@ function getLegacySupabaseSession(): LegacySupabaseSession | null {
 
 let currentProfileRequest: Promise<AppProfile | null> | null = null;
 let profileRequestVersion = 0;
+type RefreshSessionPromise = ReturnType<
+  ReturnType<typeof getSupabaseClient>["auth"]["refreshSession"]
+>;
+let refreshSessionPromise: RefreshSessionPromise | null = null;
+
+function refreshSessionOnce() {
+  if (!refreshSessionPromise) {
+    refreshSessionPromise = getSupabaseClient()
+      .auth.refreshSession()
+      .finally(() => {
+        refreshSessionPromise = null;
+      });
+  }
+  return refreshSessionPromise;
+}
 
 export function getCachedProfile(): AppProfile | null {
   if (typeof window === "undefined") return null;
@@ -281,7 +296,7 @@ async function loadCurrentProfile(
 
     if (userError && isUnauthorizedAccessTokenError(userError)) {
       const { data: refreshed, error: refreshError } =
-        await supabase.auth.refreshSession();
+        await refreshSessionOnce();
       if (refreshError) {
         if (cached && isTransientAuthError(refreshError)) return cached;
         if (isUnauthenticatedAuthError(refreshError)) {

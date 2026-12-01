@@ -16,6 +16,7 @@ import {
   queueLegacyDataMigration,
 } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
+import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 
@@ -58,6 +59,7 @@ function requestLegacyDataMigration(
 export default function LoginPage() {
   const t = useTranslations();
   const { language } = useLanguage();
+  const { isNavigating, navigate } = useSafeNavigation();
   const [clinicCode, setClinicCode] = useState("");
   const [usernameOrEmail, setUsernameOrEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -133,7 +135,7 @@ export default function LoginPage() {
       );
       requestLegacyDataMigration(profile.role, t);
       router.refresh();
-      router.push("/");
+      navigate("/");
     } catch (loginError) {
       setError(errorMessage(loginError, t("common.unknownError")));
     } finally {
@@ -151,7 +153,7 @@ export default function LoginPage() {
       setError(t("login.signInOnce"));
       return;
     }
-    navigateTo("/", () => router.push("/"));
+    navigate("/");
   };
 
   const handleForgotCode = async (event: React.FormEvent) => {
@@ -262,7 +264,8 @@ export default function LoginPage() {
           {t("login.createClinicPrompt")}{" "}
           <button
             type="button"
-            onClick={() => router.push("/register")}
+            disabled={isNavigating}
+            onClick={() => navigate("/register")}
             className="font-semibold text-blue-700 underline"
           >
             {t("login.createClinic")}

@@ -93,31 +93,12 @@ export async function proxy(request: NextRequest) {
   let hasInvalidSession = false;
   try {
     const result = await supabase.auth.getUser();
-    let user = result.data.user;
-    let authError = result.error;
-
-    if (authError && isUnauthorizedAuthError(authError)) {
-      const refreshResult = await supabase.auth.refreshSession();
-      if (refreshResult.error) {
-        authError = refreshResult.error;
-        if (isUnauthorizedAuthError(authError)) {
-          hasInvalidSession = true;
-        }
-      } else if (!refreshResult.data.session) {
-        authError = null;
-        hasInvalidSession = true;
-      } else {
-        const retryResult = await supabase.auth.getUser();
-        user = retryResult.data.user;
-        authError = retryResult.error;
-        if (authError && isUnauthorizedAuthError(authError)) {
-          hasInvalidSession = true;
-        }
-      }
-    }
+    const user = result.data.user;
+    const authError = result.error;
 
     if (authError) {
       if (isTransientAuthError(authError)) return supabaseResponse;
+      if (isUnauthorizedAuthError(authError)) return supabaseResponse;
       if (isInvalidSessionError(authError)) {
         hasInvalidSession = true;
       } else if (!hasInvalidSession) {

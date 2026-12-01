@@ -7,6 +7,7 @@ import {
   getCurrentProfile,
 } from "@/lib/auth";
 import { navigateTo } from "@/lib/navigation";
+import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   useLanguage,
@@ -28,6 +29,7 @@ interface UsersResponse {
 
 export default function UsersPage() {
   const router = useRouter();
+  const { isNavigating, navigate } = useSafeNavigation();
   const t = useTranslations();
   const { direction } = useLanguage();
   const [users, setUsers] = useState<User[]>([]);
@@ -201,7 +203,8 @@ export default function UsersPage() {
             {t("users.title")}
           </h1>
           <button
-            onClick={() => navigateTo("/", () => router.push("/"))}
+            disabled={isNavigating}
+            onClick={() => navigate("/")}
             className="font-semibold text-blue-600 hover:underline"
           >
             {t("users.backHome")}

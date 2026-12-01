@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "@/components/LanguageProvider";
+import { useSafeNavigation } from "@/lib/use-safe-navigation";
 
 interface RegistrationResponse {
   error?: string;
@@ -19,7 +19,7 @@ async function fileToBase64(file: File) {
 
 export default function RegisterPage() {
   const t = useTranslations();
-  const router = useRouter();
+  const { isNavigating, navigate } = useSafeNavigation();
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -72,7 +72,7 @@ export default function RegisterPage() {
           ? t("register.createdWithEmail")
           : result.message || t("register.created")}\n${t("login.clinicCode")}: ${result.clinicCode}`,
       );
-      router.push("/login");
+      navigate("/login");
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error ? error.message : t("register.error"),
@@ -141,7 +141,7 @@ export default function RegisterPage() {
           {errorMessage && (
             <p role="alert" className="text-sm text-red-700">{errorMessage}</p>
           )}
-          <button type="submit" disabled={loading} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg mt-4 transition">
+          <button type="submit" disabled={loading || isNavigating} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg mt-4 transition">
             {loading ? t("register.loading") : t("register.submit")}
           </button>
         </form>
