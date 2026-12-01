@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "@/components/LanguageProvider";
 
 interface RegistrationResponse {
   error?: string;
@@ -17,6 +18,7 @@ async function fileToBase64(file: File) {
 }
 
 export default function RegisterPage() {
+  const t = useTranslations();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -62,16 +64,18 @@ export default function RegisterPage() {
       });
       const result = (await response.json()) as RegistrationResponse;
       if (!response.ok || !result.clinicCode) {
-        throw new Error(result.error || "لم يتم إكمال تسجيل المركز.");
+        throw new Error(result.error || t("register.registrationError"));
       }
 
       alert(
-        `${result.message || "تم إنشاء المركز بنجاح."}\nرمز المركز: ${result.clinicCode}`,
+        `${result.message === "تم إنشاء المركز وإرسال رمز الدخول إلى بريد المالك الإلكتروني."
+          ? t("register.createdWithEmail")
+          : result.message || t("register.created")}\n${t("login.clinicCode")}: ${result.clinicCode}`,
       );
       router.push("/login");
     } catch (error: unknown) {
       setErrorMessage(
-        error instanceof Error ? error.message : "حدث خطأ أثناء التسجيل.",
+        error instanceof Error ? error.message : t("register.error"),
       );
     } finally {
       setLoading(false);
@@ -79,36 +83,36 @@ export default function RegisterPage() {
   };
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
       <div className="bg-white p-8 rounded-xl shadow-xl w-full max-w-lg">
-        <h1 className="text-2xl font-bold text-center text-blue-600 mb-6">تسجيل مركز طبي جديد</h1>
+        <h1 className="text-2xl font-bold text-center text-blue-600 mb-6">{t("register.title")}</h1>
 
         <form onSubmit={handleRegister} className="space-y-4">
-          <h2 className="text-lg font-semibold text-gray-700 border-b pb-2">بيانات المركز</h2>
+          <h2 className="text-lg font-semibold text-gray-700 border-b pb-2">{t("register.clinicDetails")}</h2>
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">اسم المركز</label>
-            <input type="text" required minLength={2} maxLength={120} value={clinicName} onChange={(e) => setClinicName(e.target.value)} className="w-full border rounded-lg p-2" placeholder="مثال: مركز الشفاء" />
+            <label className="block text-gray-700 font-semibold mb-1">{t("register.clinicName")}</label>
+            <input type="text" required minLength={2} maxLength={120} value={clinicName} onChange={(e) => setClinicName(e.target.value)} className="w-full border rounded-lg p-2" placeholder={t("register.clinicNamePlaceholder")} />
           </div>
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">رقم الهاتف</label>
+            <label className="block text-gray-700 font-semibold mb-1">{t("register.phone")}</label>
             <input type="tel" required minLength={5} maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full border rounded-lg p-2" placeholder="01xxxxxxxxx" />
           </div>
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">العنوان</label>
-            <input type="text" maxLength={240} value={address} onChange={(e) => setAddress(e.target.value)} className="w-full border rounded-lg p-2" placeholder="المدينة، الشارع" />
+            <label className="block text-gray-700 font-semibold mb-1">{t("register.address")}</label>
+            <input type="text" maxLength={240} value={address} onChange={(e) => setAddress(e.target.value)} className="w-full border rounded-lg p-2" placeholder={t("register.addressPlaceholder")} />
           </div>
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">شعار المركز</label>
+            <label className="block text-gray-700 font-semibold mb-1">{t("register.logo")}</label>
             <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="w-full border rounded-lg p-2" />
           </div>
 
-          <h2 className="text-lg font-semibold text-gray-700 border-b pb-2 mt-6">بيانات المدير (صاحب المركز)</h2>
+          <h2 className="text-lg font-semibold text-gray-700 border-b pb-2 mt-6">{t("register.ownerDetails")}</h2>
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">الاسم الكامل</label>
-            <input type="text" required minLength={2} maxLength={120} value={adminName} onChange={(e) => setAdminName(e.target.value)} className="w-full border rounded-lg p-2" placeholder="د. أحمد محمد" />
+            <label className="block text-gray-700 font-semibold mb-1">{t("register.fullName")}</label>
+            <input type="text" required minLength={2} maxLength={120} value={adminName} onChange={(e) => setAdminName(e.target.value)} className="w-full border rounded-lg p-2" placeholder={t("register.namePlaceholder")} />
           </div>
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">اسم المستخدم (للدخول)</label>
+            <label className="block text-gray-700 font-semibold mb-1">{t("register.username")}</label>
             <input
               type="text"
               required
@@ -121,16 +125,16 @@ export default function RegisterPage() {
                 )
               }
               className="w-full border rounded-lg p-2"
-              placeholder="مثال: ahmed"
+              placeholder={t("register.usernamePlaceholder")}
               pattern="[A-Za-z0-9._-]{3,30}"
             />
           </div>
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">البريد الإلكتروني</label>
+            <label className="block text-gray-700 font-semibold mb-1">{t("login.email")}</label>
             <input type="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} className="w-full border rounded-lg p-2" placeholder="email@example.com" />
           </div>
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">كلمة المرور</label>
+            <label className="block text-gray-700 font-semibold mb-1">{t("register.password")}</label>
             <input type="password" required minLength={10} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} className="w-full border rounded-lg p-2" placeholder="********" />
           </div>
 
@@ -138,7 +142,7 @@ export default function RegisterPage() {
             <p role="alert" className="text-sm text-red-700">{errorMessage}</p>
           )}
           <button type="submit" disabled={loading} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg mt-4 transition">
-            {loading ? "جاري التسجيل..." : "تسجيل المركز"}
+            {loading ? t("register.loading") : t("register.submit")}
           </button>
         </form>
       </div>

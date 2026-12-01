@@ -1,11 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const protectedPaths = ["/", "/admin", "/users", "/settings", "/doctors"];
 const authPaths = ["/login", "/register"];
 
 function matchesPath(pathname: string, path: string) {
-  return pathname === path || (path !== "/" && pathname.startsWith(`${path}/`));
+  return pathname === path || pathname.startsWith(`${path}/`);
 }
 
 function isTransientAuthError(error: unknown) {
@@ -23,7 +22,7 @@ function isUnauthenticatedAuthError(error: unknown) {
     (error.name === "AuthSessionMissingError" ||
       ("status" in error &&
         typeof error.status === "number" &&
-        [400, 401, 403].includes(error.status)))
+        error.status === 401))
   );
 }
 
@@ -47,7 +46,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
-  let response = NextResponse.next({ request });
+  let supabaseResponse = NextResponse.next({ request });
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {
       getAll() {
@@ -57,12 +56,12 @@ export async function proxy(request: NextRequest) {
         cookiesToSet.forEach(({ name, value }) => {
           request.cookies.set(name, value);
         });
-        response = NextResponse.next({ request });
+        supabaseResponse = NextResponse.next({ request });
         cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options);
+          supabaseResponse.cookies.set(name, value, options);
         });
         Object.entries(headers).forEach(([name, value]) => {
-          response.headers.set(name, value);
+          supabaseResponse.headers.set(name, value);
         });
       },
     },
@@ -72,46 +71,29 @@ export async function proxy(request: NextRequest) {
   try {
     const { data, error } = await supabase.auth.getClaims();
     if (error) {
-      if (isTransientAuthError(error)) return response;
+      if (isTransientAuthError(error)) return supabaseResponse;
       if (!isUnauthenticatedAuthError(error)) throw error;
     }
     claims = data?.claims ?? null;
   } catch (error) {
-    if (isTransientAuthError(error)) return response;
+    if (isTransientAuthError(error)) return supabaseResponse;
     throw error;
   }
 
   const isAuthenticated = typeof claims?.sub === "string";
   const pathname = request.nextUrl.pathname;
-  const isProtectedPath = protectedPaths.some((path) =>
-    matchesPath(pathname, path),
-  );
   const isAuthPath = authPaths.some((path) => matchesPath(pathname, path));
 
-  if (!isAuthenticated && isProtectedPath) {
-    return copyAuthResponse(
-      response,
-      NextResponse.redirect(new URL("/login", request.url)),
-    );
-  }
   if (isAuthenticated && isAuthPath) {
     return copyAuthResponse(
-      response,
+      supabaseResponse,
       NextResponse.redirect(new URL("/", request.url)),
     );
   }
 
-  return response;
+  return supabaseResponse;
 }
 
 export const config = {
-  matcher: [
-    "/",
-    "/admin/:path*",
-    "/users/:path*",
-    "/settings/:path*",
-    "/doctors/:path*",
-    "/login",
-    "/register",
-  ],
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
 };

@@ -1,4 +1,4 @@
-importScripts("/_next/static/clinic-precache-manifest.js");
+importScripts("/clinic-precache-manifest.js");
 
 const BUILD_ID = self.__CLINIC_BUILD_ID__;
 const CACHE_NAME = `clinic-offline-${BUILD_ID}`;

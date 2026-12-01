@@ -8,6 +8,8 @@ import {
 } from "@/lib/auth";
 import { readLocalRecords, saveLocalRecords } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
+import { useLanguage, useTranslations } from "@/components/LanguageProvider";
+import { labTests, medicalSupplies } from "@/lib/medical-data";
 
 interface Expense {
   id: string;
@@ -40,8 +42,11 @@ interface Patient {
 }
 
 export default function AdminDashboard() {
+  const t = useTranslations();
+  const { language } = useLanguage();
   const router = useRouter();
   const [role, setRole] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState("");
   const [userName, setUserName] = useState("");
   const [expenses, setExpenses] = useState<Expense[]>([]);
   
@@ -84,19 +89,19 @@ export default function AdminDashboard() {
       })
       .catch((error: unknown) => {
         console.error("Unable to load the signed-in user.", error);
-        if (active) navigateTo("/login", () => router.replace("/login"));
+        if (active) setProfileError(t("common.authCheckFailed"));
       });
 
     return () => {
       active = false;
       window.removeEventListener("clinic-data-updated", refreshLocalData);
     };
-  }, [router]);
+  }, [router, t]);
 
   const handleAddExpense = (e: React.FormEvent) => {
     e.preventDefault();
     if (!expenseName || !expenseAmount) {
-      alert("يرجى إدخال اسم الشخص والمبلغ");
+      alert(t("admin.expenseRequired"));
       return;
     }
 
@@ -121,7 +126,7 @@ export default function AdminDashboard() {
     setExpenseAmount("");
     setExpenseReason("");
     setExpensePaymentMethod("كاش");
-    alert("تم تسجيل المصروف بنجاح");
+    alert(t("admin.expenseSaved"));
   };
 
     
@@ -191,31 +196,73 @@ export default function AdminDashboard() {
   const visibleExpenses = role === "admin"
     ? filteredExpenses
     : filteredExpenses.filter((e) => e.addedBy === userName);
+  const displayExpenseType = (type: string) => {
+    if (language === "ar") return type;
+    const labels: Record<string, string> = {
+      موظف: t("admin.employee"),
+      دكتور: t("admin.doctor"),
+      مستلزمات: t("admin.clinicSupplies"),
+      نثريات: t("admin.miscellaneous"),
+    };
+    return labels[type] ?? type;
+  };
+  const displayService = (service: string) => {
+    if (language === "ar") return service;
+    if (service === "طوارئ") return t("dashboard.emergency");
+    if (service === "معمل") return t("dashboard.lab");
+    if (service === "مستلزمات") return t("dashboard.supplies");
+    if (service === "تم الاسترجاع") return t("dashboard.refunded");
+    if (service.startsWith("كشف ")) {
+      return `${t("dashboard.consultation")} ${service.slice(4)}`;
+    }
+    return (
+      [...labTests, ...medicalSupplies].find((item) => item.ar === service)?.en ??
+      service
+    );
+  };
 
-  if (!role) return null;
+  if (!role) {
+    if (!profileError) return null;
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-gray-100 p-6">
+        <div className="rounded-xl bg-white p-6 text-center shadow">
+          <p role="alert" className="mb-4 text-red-700">
+            {profileError}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white"
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-100 dark:bg-gray-900 p-6">
+    <div className="min-h-screen bg-gray-100 dark:bg-gray-900 p-6">
       <div className="max-w-5xl mx-auto space-y-6">
         
         {/* الشريط العلوي */}
         <div className="flex justify-between items-center bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm">
           <h1 className="text-2xl font-bold text-gray-800 dark:text-white">
-            {role === "admin" ? "لوحة تحكم المدير (الجرد)" : "تسجيل المصروفات"}
+            {role === "admin" ? t("admin.title") : t("admin.expenseEntry")}
           </h1>
           <button onClick={() => navigateTo("/", () => router.push("/"))} className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
-            العودة للرئيسية
+            {t("admin.backHome")}
           </button>
         </div>
 
         {/* فلتر البحث بالتاريخ */}
         <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm flex flex-wrap gap-4 items-center print:hidden">
           <div>
-            <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">من تاريخ</label>
+            <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">{t("admin.fromDate")}</label>
             <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="border p-2 rounded-lg dark:bg-gray-700 dark:text-white dark:border-gray-600" />
           </div>
           <div>
-            <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">إلى تاريخ</label>
+            <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">{t("admin.toDate")}</label>
             <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border p-2 rounded-lg dark:bg-gray-700 dark:text-white dark:border-gray-600" />
           </div>
         </div>
@@ -223,14 +270,14 @@ export default function AdminDashboard() {
         {/* جدول إيرادات الأطباء والخدمات */}
         <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md mb-6">
           <h2 className="text-xl font-bold mb-4 text-blue-600 dark:text-blue-400">
-            {role === "admin" ? "إيرادات المركز (تفصيل حسب الدكتور/الخدمة)" : "إيراداتك (تفصيل حسب الدكتور/الخدمة)"}
+            {role === "admin" ? t("admin.centerRevenue") : t("admin.myRevenueDetails")}
           </h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-right">
+            <table className="w-full text-start">
               <thead>
                 <tr className="bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-white">
-                  <th className="p-3 border-b dark:border-gray-600">الطبيب / الخدمة</th>
-                  <th className="p-3 border-b dark:border-gray-600">إجمالي المبلغ المحصل</th>
+                  <th className="p-3 border-b dark:border-gray-600">{t("admin.doctorService")}</th>
+                  <th className="p-3 border-b dark:border-gray-600">{t("admin.totalCollected")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -242,29 +289,29 @@ export default function AdminDashboard() {
                     >
                       <td className="p-3 font-bold dark:text-gray-200 flex items-center justify-between">
                         <span>{name}</span>
-                        <span className="text-xs text-blue-500">{expandedRow === name ? "▲ إخفاء" : "▼ تفاصيل"}</span>
+                        <span className="text-xs text-blue-500">{expandedRow === name ? t("admin.hide") : t("admin.details")}</span>
                       </td>
                       <td className="p-3 text-green-600 dark:text-green-400 font-bold">
-                        {amount} ج.م
+                        {amount} {t("common.currency")}
                       </td>
                     </tr>
 
                     {expandedRow === name && (
                       <tr className="bg-blue-50 dark:bg-gray-900/50">
                         <td colSpan={2} className="p-4">
-                          <p className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">تفاصيل المرضى:</p>
+                          <p className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">{t("admin.patientDetails")}</p>
                           <ul className="space-y-1 text-sm">
                             {myPatientsForRevenue
                               .filter(p => (p.doctorName === name || (!p.doctorName && p.service === name)) && Number(p.price) > 0)
                               .map((p, i) => (
                                 <li key={i} className="flex justify-between border-b border-gray-200 dark:border-gray-700 pb-1">
                                   <span className="dark:text-gray-300">
-                                    {p.name} (دور #{p.queueNumber}) - {p.service}
+                                    {p.name} ({t("dashboard.queueNumber")} #{p.queueNumber}) - {displayService(p.service)}
                                     {p.procedureDetails
                                       ? ` - ${p.procedureDetails}`
                                       : ""}
                                   </span>
-                                  <span className="text-green-600 dark:text-green-400">{p.price} ج.م</span>
+                                  <span className="text-green-600 dark:text-green-400">{p.price} {t("common.currency")}</span>
                                 </li>
                               ))}
                           </ul>
@@ -276,7 +323,7 @@ export default function AdminDashboard() {
                 {Object.keys(doctorRevenues).length === 0 && (
                   <tr>
                     <td colSpan={2} className="text-center p-4 text-gray-500">
-                      لا توجد إيرادات مسجلة في هذه الفترة
+                      {t("admin.noRevenue")}
                     </td>
                   </tr>
                 )}
@@ -289,14 +336,14 @@ export default function AdminDashboard() {
                 {/* جدول إيرادات المركز حسب وسيلة الدفع */}
         <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md mb-6">
           <h2 className="text-xl font-bold mb-4 text-orange-600 dark:text-orange-400">
-            {role === "admin" ? "تحصيل المركز (حسب وسيلة الدفع)" : "تحصيلك (حسب وسيلة الدفع)"}
+            {role === "admin" ? t("admin.centerCollections") : t("admin.myCollections")}
           </h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-right">
+            <table className="w-full text-start">
               <thead>
                 <tr className="bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-white">
-                  <th className="p-3 border-b dark:border-gray-600">وسيلة الدفع</th>
-                  <th className="p-3 border-b dark:border-gray-600">إجمالي المبلغ</th>
+                  <th className="p-3 border-b dark:border-gray-600">{t("admin.paymentMethod")}</th>
+                  <th className="p-3 border-b dark:border-gray-600">{t("admin.totalAmount")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -308,13 +355,13 @@ export default function AdminDashboard() {
                   }, {} as { [key: string]: number })
                 ).map(([method, amount], idx) => (
                   <tr key={idx} className="hover:bg-gray-50 dark:hover:bg-gray-700">
-                    <td className="p-3 border-b dark:border-gray-600 font-bold dark:text-gray-200">{method}</td>
-                    <td className="p-3 border-b dark:border-gray-600 text-blue-600 dark:text-blue-400 font-bold">{amount} ج.م</td>
+                    <td className="p-3 border-b dark:border-gray-600 font-bold dark:text-gray-200">{method === "كاش" ? t("admin.paymentCash") : method === "فيزا" ? t("admin.paymentCard") : method === "انستاباي" ? t("admin.paymentInstapay") : method === "محفظة إلكترونية" ? t("admin.paymentWallet") : method}</td>
+                    <td className="p-3 border-b dark:border-gray-600 text-blue-600 dark:text-blue-400 font-bold">{amount} {t("common.currency")}</td>
                   </tr>
                 ))}
                 {myPatientsForRevenue.length === 0 && (
                   <tr>
-                    <td colSpan={2} className="text-center p-4 text-gray-500">لا توجد تحصيلات اليوم</td>
+                    <td colSpan={2} className="text-center p-4 text-gray-500">{t("admin.noCollections")}</td>
                   </tr>
                 )}
               </tbody>
@@ -326,26 +373,26 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-green-100 dark:bg-green-900/30 p-6 rounded-xl shadow-sm text-center">
             <p className="text-green-800 dark:text-green-400 font-semibold mb-1">
-              {role === "admin" ? "إجمالي الإيرادات" : "إيراداتك"}
+              {role === "admin" ? t("admin.totalRevenue") : t("admin.myRevenue")}
             </p>
             <p className="text-3xl font-bold text-green-900 dark:text-green-300">
-              {displayRevenue} ج.م
+              {displayRevenue} {t("common.currency")}
             </p>
           </div>
           <div className="bg-red-100 dark:bg-red-900/30 p-6 rounded-xl shadow-sm text-center">
             <p className="text-red-800 dark:text-red-400 font-semibold mb-1">
-              {role === "admin" ? "إجمالي المصروفات" : "مصروفاتك"}
+              {role === "admin" ? t("admin.totalExpenses") : t("admin.myExpenses")}
             </p>
             <p className="text-3xl font-bold text-red-900 dark:text-red-300">
-              {displayExpenses} ج.م
+              {displayExpenses} {t("common.currency")}
             </p>
           </div>
           <div className="bg-blue-100 dark:bg-blue-900/30 p-6 rounded-xl shadow-sm text-center">
             <p className="text-blue-800 dark:text-blue-400 font-semibold mb-1">
-              {role === "admin" ? "صافي الربح" : "صافي ربحك"}
+              {role === "admin" ? t("admin.netProfit") : t("admin.myNetProfit")}
             </p>
             <p className={`text-3xl font-bold ${displayNetProfit >= 0 ? "text-blue-900 dark:text-blue-300" : "text-red-600"}`}>
-              {displayNetProfit} ج.م
+              {displayNetProfit} {t("common.currency")}
             </p>
           </div>
         </div>
@@ -353,65 +400,65 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* نموذج إضافة مصروف */}
           <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md">
-            <h2 className="text-xl font-bold mb-4 text-red-600 dark:text-red-400">تسجيل مصروف جديد</h2>
+            <h2 className="text-xl font-bold mb-4 text-red-600 dark:text-red-400">{t("admin.newExpense")}</h2>
             <form onSubmit={handleAddExpense} className="space-y-4">
               <div>
-                <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">النوع</label>
+                <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">{t("admin.type")}</label>
                 <select value={expenseType} onChange={(e) => setExpenseType(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2">
-                  <option value="موظف">موظف</option>
-                  <option value="دكتور">دكتور</option>
-                  <option value="مستلزمات">مستلزمات عيادة</option>
-                  <option value="نثريات">نثريات (شاي، مواصلات)</option>
+                  <option value="موظف">{t("admin.employee")}</option>
+                  <option value="دكتور">{t("admin.doctor")}</option>
+                  <option value="مستلزمات">{t("admin.clinicSupplies")}</option>
+                  <option value="نثريات">{t("admin.miscellaneous")}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">اسم الشخص / البيان</label>
-                <input type="text" value={expenseName} onChange={(e) => setExpenseName(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2" placeholder="مثال: د. أحمد، أو مساحيق تنظيف" />
+                <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">{t("admin.personOrDescription")}</label>
+                <input type="text" value={expenseName} onChange={(e) => setExpenseName(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2" placeholder={t("admin.expenseNamePlaceholder")} />
               </div>
               <div>
-                <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">المبلغ (ج.م)</label>
-                <input type="number" value={expenseAmount} onChange={(e) => setExpenseAmount(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2" placeholder="أدخل المبلغ" />
+                <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">{t("admin.amount")}</label>
+                <input type="number" value={expenseAmount} onChange={(e) => setExpenseAmount(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2" placeholder={t("admin.enterAmount")} />
               </div>
 
                         <div>
-            <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">طريقة الدفع</label>
+            <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">{t("admin.paymentMethod")}</label>
               <select value={expensePaymentMethod} onChange={(e) => setExpensePaymentMethod(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2">
-              <option value="كاش">كاش</option>
-              <option value="فيزا">فيزا</option>
-              <option value="انستاباي">انستاباي</option>
-              <option value="محفظة إلكترونية">محفظة إلكترونية</option>
+              <option value="كاش">{t("admin.paymentCash")}</option>
+              <option value="فيزا">{t("admin.paymentCard")}</option>
+              <option value="انستاباي">{t("admin.paymentInstapay")}</option>
+              <option value="محفظة إلكترونية">{t("admin.paymentWallet")}</option>
             </select>
           </div>
 
               <div>
-                <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">السبب / ملاحظات</label>
-                <input type="text" value={expenseReason} onChange={(e) => setExpenseReason(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2" placeholder="اختياري" />
+                <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">{t("admin.reason")}</label>
+                <input type="text" value={expenseReason} onChange={(e) => setExpenseReason(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2" placeholder={t("admin.optional")} />
               </div>
-              <button type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 rounded-lg">إضافة المصروف</button>
+              <button type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 rounded-lg">{t("admin.addExpense")}</button>
             </form>
           </div>
 
           {/* سجل المصروفات */}
           <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md">
             <h2 className="text-xl font-bold mb-4 text-gray-800 dark:text-white">
-              {role === "admin" ? "سجل المصروفات (لجميع الموظفين)" : "المصروفات التي سجلتها"}
+              {role === "admin" ? t("admin.expenseLog") : t("admin.myExpenseLog")}
             </h2>
             <div className="overflow-y-auto max-h-[400px]">
-              <table className="w-full text-right">
+              <table className="w-full text-start">
                 <thead>
                   <tr className="bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-white">
-                    <th className="p-2 border-b dark:border-gray-600">النوع</th>
-                    <th className="p-2 border-b dark:border-gray-600">الاسم / البيان</th>
-                    <th className="p-2 border-b dark:border-gray-600">المبلغ</th>
-                    {role === "admin" && <th className="p-2 border-b dark:border-gray-600">بواسطة</th>}
+                    <th className="p-2 border-b dark:border-gray-600">{t("admin.type")}</th>
+                    <th className="p-2 border-b dark:border-gray-600">{t("admin.personOrDescription")}</th>
+                    <th className="p-2 border-b dark:border-gray-600">{t("admin.amount")}</th>
+                    {role === "admin" && <th className="p-2 border-b dark:border-gray-600">{t("admin.addedBy")}</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {visibleExpenses.map((exp) => (
                     <tr key={exp.id} className="hover:bg-gray-50 dark:hover:bg-gray-700">
-                      <td className="p-2 border-b dark:border-gray-600 text-sm dark:text-gray-300">{exp.type}</td>
+                      <td className="p-2 border-b dark:border-gray-600 text-sm dark:text-gray-300">{displayExpenseType(exp.type)}</td>
                       <td className="p-2 border-b dark:border-gray-600 dark:text-white">{exp.name}</td>
-                      <td className="p-2 border-b dark:border-gray-600 text-red-600 dark:text-red-400 font-bold">{exp.amount} ج.م</td>
+                      <td className="p-2 border-b dark:border-gray-600 text-red-600 dark:text-red-400 font-bold">{exp.amount} {t("common.currency")}</td>
                       {role === "admin" && (
                         <td className="p-2 border-b dark:border-gray-600 text-xs text-gray-500 dark:text-gray-400">{exp.addedBy}</td>
                       )}
@@ -419,7 +466,7 @@ export default function AdminDashboard() {
                   ))}
                   {visibleExpenses.length === 0 && (
                     <tr>
-                      <td colSpan={role === "admin" ? 4 : 3} className="text-center p-4 text-gray-500 dark:text-gray-400">لا توجد مصروفات مسجلة</td>
+                      <td colSpan={role === "admin" ? 4 : 3} className="text-center p-4 text-gray-500 dark:text-gray-400">{t("admin.noExpenses")}</td>
                     </tr>
                   )}
                 </tbody>

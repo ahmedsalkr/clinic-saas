@@ -3,6 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import OfflineSync from "./offline-sync";
 import ServiceWorkerRegister from "./service-worker-register";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { LanguageProvider } from "@/components/LanguageProvider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -23,12 +25,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="ar"
+      dir="rtl"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <ServiceWorkerRegister />
-        <OfflineSync />
-        {children}
+        <LanguageProvider>
+          <header className="sticky top-0 z-50 flex w-full justify-end border-b border-gray-200 bg-white/95 px-4 py-2 shadow-sm print:hidden">
+            <LanguageSwitcher />
+          </header>
+          <ServiceWorkerRegister />
+          <OfflineSync />
+          {children}
+        </LanguageProvider>
       </body>
     </html>
   );

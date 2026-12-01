@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth";
 import { readLocalRecords, saveLocalRecords } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
+import { useTranslations } from "@/components/LanguageProvider";
 
 interface Doctor {
   id: string;
@@ -20,7 +21,9 @@ interface Doctor {
 
 export default function DoctorsPage() {
   const router = useRouter();
+  const t = useTranslations();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [profileError, setProfileError] = useState("");
   const [room, setRoom] = useState("");
 
   // حالات الإدخال
@@ -49,14 +52,14 @@ export default function DoctorsPage() {
       })
       .catch((error: unknown) => {
         console.error("Unable to load the signed-in user.", error);
-        if (active) navigateTo("/login", () => router.replace("/login"));
+        if (active) setProfileError(t("common.authCheckFailed"));
       });
 
     return () => {
       active = false;
       window.removeEventListener("clinic-data-updated", refreshDoctors);
     };
-  }, [router]);
+  }, [router, t]);
 
   const handleAddDoctor = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,6 +95,25 @@ export default function DoctorsPage() {
       saveLocalRecords("doctors", updated);
     }
   };
+
+  if (profileError) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-gray-100 p-6">
+        <div className="rounded-xl bg-white p-6 text-center shadow">
+          <p role="alert" className="mb-4 text-red-700">
+            {profileError}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white"
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div dir="rtl" className="min-h-screen bg-gray-100 p-6">

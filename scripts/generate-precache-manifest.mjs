@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const staticDirectory = path.resolve(".next", "static");
-const outputFile = path.join(staticDirectory, "clinic-precache-manifest.js");
+const outputFile = path.resolve("public", "clinic-precache-manifest.js");
 const buildId = (await readFile(path.resolve(".next", "BUILD_ID"), "utf8")).trim();
 const extensions = new Set([
   ".css",

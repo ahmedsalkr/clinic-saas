@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   cacheProfile,
@@ -19,7 +19,16 @@ import {
   isSupabaseConfigured,
 } from "@/lib/supabase";
 import { syncClinicNow } from "@/app/offline-sync";
-import { labTests, medicalSupplies } from "@/lib/medical-data";
+import {
+  useLanguage,
+  useTranslations,
+  type TranslationKey,
+} from "@/components/LanguageProvider";
+import {
+  labTests,
+  medicalSupplies,
+  type MedicalCatalogItem,
+} from "@/lib/medical-data";
 import { getLocalDateString } from "@/lib/utils";
 
 interface Patient {
@@ -48,8 +57,63 @@ interface Doctor {
   room: string;
 }
 
+function translateProcedureOption(
+  option: string,
+  t: (key: TranslationKey) => string,
+) {
+  const keys: Record<string, TranslationKey> = {
+    "خياطة جرح ٥ غرز": "dashboard.procedureSutures",
+    "إزالة دمل": "dashboard.procedureAbscess",
+    "تنظيف جرح": "dashboard.procedureCleanWound",
+    "تغيير ضمادة": "dashboard.procedureDressing",
+    "صورة دم كاملة CBC": "dashboard.procedureCbc",
+    "سكر صائم": "dashboard.procedureFastingGlucose",
+    "وظائف كبد": "dashboard.procedureLiverTests",
+    "غيار جروح": "dashboard.procedureWoundCare",
+    "صرف مستلزمات طبية": "dashboard.procedureSupplies",
+  };
+  const key = keys[option];
+  return key ? t(key) : option;
+}
+
+function translateServiceLabel(
+  service: string,
+  language: "ar" | "en",
+  t: (key: TranslationKey) => string,
+) {
+  if (language === "ar") return service;
+  if (service === "طوارئ") return t("dashboard.emergency");
+  if (service === "معمل") return t("dashboard.lab");
+  if (service === "مستلزمات") return t("dashboard.supplies");
+  if (service === "تم الاسترجاع") return t("dashboard.refunded");
+  if (service.startsWith("كشف ")) {
+    return `${t("dashboard.consultation")} ${service.slice(4)}`;
+  }
+  const catalogItem = [...labTests, ...medicalSupplies].find(
+    (item) => item.ar === service,
+  );
+  return catalogItem?.en ?? service;
+}
+
+function translatePaymentMethod(
+  method: string,
+  t: (key: TranslationKey) => string,
+) {
+  const keys: Record<string, TranslationKey> = {
+    كاش: "dashboard.cash",
+    فيزا: "admin.paymentCard",
+    انستاباي: "admin.paymentInstapay",
+    "محفظة إلكترونية": "admin.paymentWallet",
+    "تحويل بنكي": "dashboard.bankTransfer",
+  };
+  const key = keys[method];
+  return key ? t(key) : method;
+}
+
 export default function Home() {
   const router = useRouter();
+  const t = useTranslations();
+  const { language } = useLanguage();
   const [activeTab, setActiveTab] = useState<"register" | "list">("register");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [selectedRoom, setSelectedRoom] = useState("");
@@ -61,6 +125,7 @@ export default function Home() {
   const [clinicPhone, setClinicPhone] = useState("");
   const [clinicAddress, setClinicAddress] = useState("");
   const [clinicLogoUrl, setClinicLogoUrl] = useState<string | null>(null);
+  const [profileLoadError, setProfileLoadError] = useState("");
   // حالات إدخال المريض
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
@@ -79,7 +144,10 @@ export default function Home() {
 
   // حالة لإظهار الاقتراحات
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showServiceSuggestions, setShowServiceSuggestions] = useState(false);
+  const [highlightedServiceIndex, setHighlightedServiceIndex] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState("كاش");
+  const serviceInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -143,7 +211,7 @@ export default function Home() {
       })
       .catch((error: unknown) => {
         console.error("Unable to load the signed-in user.", error);
-        if (active) navigateTo("/login", () => router.replace("/login"));
+        if (active) setProfileLoadError(t("common.authCheckFailed"));
       });
 
     return () => {
@@ -154,7 +222,7 @@ export default function Home() {
         void getSupabaseClient().removeChannel(realtimeChannel);
       }
     };
-  }, [router]);
+  }, [router, t]);
 
   const getQueueNumber = (category: string) => {
     const now = new Date();
@@ -195,8 +263,8 @@ export default function Home() {
     ) {
       alert(
         isCatalogService
-          ? "يرجى إدخال اسم المريض والتحليل أو المستلزم والسعر"
-          : "يرجى إدخال اسم المريض والسعر على الأقل",
+          ? t("dashboard.patientServiceAndPriceRequired")
+          : t("dashboard.patientNameAndPriceRequired"),
       );
       return;
     }
@@ -214,7 +282,7 @@ export default function Home() {
       price: servicePrice,
       queueNumber,
       date: getLocalDateString(now),
-      time: now.toLocaleTimeString("en-US", {
+      time: now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
         hour: "2-digit",
         minute: "2-digit",
       }),
@@ -250,7 +318,10 @@ export default function Home() {
 
   // دالة استرجاع المبلغ (إلغاء الكشف)
 const handleRefund = (patientToRefund: Patient) => {
-  if (confirm(`هل أنت متأكد من استرجاع مبلغ ${patientToRefund.price} ج.م للمريض ${patientToRefund.name}؟`)) {
+  const refundConfirmation = t("dashboard.refundConfirm")
+    .replace("{price}", patientToRefund.price)
+    .replace("{name}", patientToRefund.name);
+  if (confirm(refundConfirmation)) {
     // تحديث حالة المريض إلى "مسترجع"
     const updatedPatients = patientsList.map((p) =>
       p.id === patientToRefund.id
@@ -261,15 +332,15 @@ const handleRefund = (patientToRefund: Patient) => {
     setPatientsList(updatedPatients);
     // إعادة حفظ القائمة في المتصفح
     saveLocalRecords("patients", [...updatedPatients].reverse());
-    alert("تم استرجاع المبلغ وتحديث السجل بنجاح.");
+    alert(t("dashboard.refundSuccess"));
   }
 };
 
 // دالة استبدال الكشف
 const handleSwap = (patientToSwap: Patient) => {
-  const newService = prompt("أدخل اسم الخدمة الجديدة (مثال: كشف عظام):", patientToSwap.service);
+  const newService = prompt(t("dashboard.newServicePrompt"), patientToSwap.service);
   if (newService && newService !== patientToSwap.service) {
-    const newPrice = prompt("أدخل سعر الخدمة الجديدة:", "150");
+    const newPrice = prompt(t("dashboard.newPricePrompt"), "150");
     if (newPrice) {
       const updatedPatients = patientsList.map((p) =>
         p.id === patientToSwap.id
@@ -279,7 +350,7 @@ const handleSwap = (patientToSwap: Patient) => {
 
       setPatientsList(updatedPatients);
       saveLocalRecords("patients", [...updatedPatients].reverse());
-      alert("تم استبدال الكشف وتحديث السجل بنجاح.");
+      alert(t("dashboard.replaceSuccess"));
     }
   }
 };
@@ -323,6 +394,26 @@ const handleSwap = (patientToSwap: Patient) => {
       : serviceType === "مستلزمات"
         ? medicalSupplies
         : null;
+  const filteredServiceCatalog =
+    serviceCatalog?.filter((item) => {
+      const searchTerm = serviceItem.trim().toLocaleLowerCase();
+      return (
+        item.ar.toLocaleLowerCase().includes(searchTerm) ||
+        item.en.toLocaleLowerCase().includes(searchTerm)
+      );
+    }) ?? [];
+  const selectServiceCatalogItem = (item: MedicalCatalogItem) => {
+    const previousItem = serviceCatalog?.find(
+      (catalogItem) => catalogItem.ar === serviceItem,
+    );
+    setServiceItem(item.ar);
+    if (item.defaultPrice !== undefined) {
+      setServicePrice(String(item.defaultPrice));
+    } else if (previousItem?.defaultPrice !== undefined) {
+      setServicePrice("");
+    }
+    setShowServiceSuggestions(false);
+  };
   const procedureQuickOptions =
     serviceType === "طوارئ"
       ? ["خياطة جرح ٥ غرز", "إزالة دمل", "تنظيف جرح", "تغيير ضمادة"]
@@ -331,6 +422,25 @@ const handleSwap = (patientToSwap: Patient) => {
         : serviceType === "مستلزمات"
           ? ["غيار جروح", "صرف مستلزمات طبية", "تغيير ضمادة"]
           : [];
+
+  if (profileLoadError) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-gray-100 p-6">
+        <div className="rounded-xl bg-white p-6 text-center shadow">
+          <p role="alert" className="mb-4 text-red-700">
+            {profileLoadError}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white"
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <>
@@ -342,7 +452,7 @@ const handleSwap = (patientToSwap: Patient) => {
               {clinicLogoUrl && (
                 <span
                   role="img"
-                  aria-label={`شعار ${clinicName}`}
+                  aria-label={`${language === "ar" ? "شعار" : "Logo"} ${clinicName}`}
                   className="h-10 w-10 rounded bg-contain bg-center bg-no-repeat"
                   style={{ backgroundImage: `url("${clinicLogoUrl}")` }}
                 />
@@ -357,7 +467,8 @@ const handleSwap = (patientToSwap: Patient) => {
                 )}
               </div>
             </div>
-            مرحباً، <strong>{displayName}</strong> | وقت الدخول: {loginTime}
+            {t("dashboard.greeting")} <strong>{displayName}</strong> |{" "}
+            {t("dashboard.loginTime")} {loginTime}
 </div>
           <div className="flex flex-wrap gap-3">
             {/* زر المصروفات (يظهر للجميع) */}
@@ -366,8 +477,8 @@ const handleSwap = (patientToSwap: Patient) => {
               className="text-red-600 hover:underline font-bold"
             >
               {userRole === "admin"
-                ? "لوحة التحكم (الجرد)"
-                : "تسجيل مصروفات"}
+                ? t("dashboard.admin")
+                : t("dashboard.expenses")}
             </button>
             {/* أزرار المدير فقط */}
             {userRole === "admin" && (
@@ -376,13 +487,13 @@ const handleSwap = (patientToSwap: Patient) => {
                     onClick={() => navigateTo("/users", () => router.push("/users"))}
                     className="text-orange-600 hover:underline font-bold"
                   >
-                    إدارة المستخدمين
+                    {t("dashboard.users")}
                   </button>
                   <button
                     onClick={() => navigateTo("/settings", () => router.push("/settings"))}
                     className="text-teal-700 hover:underline font-bold"
                   >
-                    بيانات المركز
+                    {t("dashboard.clinicSettings")}
                   </button>
                 </>
               )}
@@ -392,7 +503,7 @@ const handleSwap = (patientToSwap: Patient) => {
               onClick={() => navigateTo("/doctors", () => router.push("/doctors"))}
               className="text-purple-600 hover:underline font-bold"
             >
-              إدارة الأطباء
+              {t("dashboard.doctors")}
             </button>
 
             {/* زر تسجيل الخروج (للجميع) */}
@@ -402,7 +513,7 @@ const handleSwap = (patientToSwap: Patient) => {
                   scope: "local",
                 });
                 if (error) {
-                  alert(`تعذر تسجيل الخروج: ${error.message}`);
+                  alert(`${t("dashboard.logoutError")} ${error.message}`);
                   return;
                 }
                 clearCachedProfile();
@@ -410,7 +521,7 @@ const handleSwap = (patientToSwap: Patient) => {
               }}
               className="text-red-500 hover:underline"
             >
-              تسجيل خروج
+              {t("dashboard.logout")}
             </button>
           </div>
         </div>
@@ -421,28 +532,28 @@ const handleSwap = (patientToSwap: Patient) => {
             onClick={() => setActiveTab("register")}
             className={`flex-1 py-3 font-bold text-center transition ${activeTab === "register" ? "bg-blue-600 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}
           >
-            تسجيل حالة جديدة
+            {t("dashboard.registerTab")}
           </button>
           <button
             onClick={() => setActiveTab("list")}
             className={`flex-1 py-3 font-bold text-center transition ${activeTab === "list" ? "bg-blue-600 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}
           >
-            سجل المرضى
+            {t("dashboard.patientListTab")}
           </button>
         </div>
 
         {/* تبويب تسجيل الحالة */}
         {activeTab === "register" && (
-          <div className="bg-white p-8 rounded-xl shadow-xl w-full max-w-md relative">
+          <div className="bg-white p-4 sm:p-8 rounded-xl shadow-xl w-full max-w-md relative">
             <h1 className="text-2xl font-bold text-center text-blue-600 mb-6">
-              تسجيل حالة جديدة
+              {t("dashboard.registerTab")}
             </h1>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* اسم الحالة مع البحث التلقائي */}
               <div className="relative">
                 <label className="block text-gray-700 font-semibold mb-1">
-                  اسم الحالة
+                  {t("dashboard.patientName")}
                 </label>
                 <input
                   type="text"
@@ -472,14 +583,14 @@ const handleSwap = (patientToSwap: Patient) => {
                     }
                   }}
                   className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
-                  placeholder="ابحث بالاسم أو اكتب اسماً جديداً..."
+                  placeholder={t("dashboard.patientNamePlaceholder")}
                 />
               </div>
 
               {/* رقم التليفون مع البحث التلقائي */}
               <div className="relative">
                 <label className="block text-gray-700 font-semibold mb-1">
-                  رقم التليفون
+                  {t("dashboard.phone")}
                 </label>
                 <input
                   type="text"
@@ -509,7 +620,7 @@ const handleSwap = (patientToSwap: Patient) => {
                     }
                   }}
                   className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
-                  placeholder="ابحث برقم الهاتف..."
+                  placeholder={t("dashboard.phonePlaceholder")}
                 />
               </div>
 
@@ -523,7 +634,7 @@ const handleSwap = (patientToSwap: Patient) => {
                     style={{ top: "150px" }}
                   >
                     <div className="bg-blue-50 text-blue-800 text-xs font-bold p-2 border-b">
-                      مرضى مسجلون مسبقاً (استخدم الأسهم و Enter):
+                      {t("dashboard.previousPatients")}
                     </div>
                     {suggestions.map((p, idx) => (
                       <div
@@ -549,39 +660,40 @@ const handleSwap = (patientToSwap: Patient) => {
 
                             {/* حقل السن */}
               <div className="w-24">
-                <label className="block text-gray-700 font-semibold mb-1">السن</label>
+                <label className="block text-gray-700 font-semibold mb-1">{t("dashboard.age")}</label>
                 <input
                   type="number"
                   value={patientAge}
                   onChange={(e) => setPatientAge(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg p-2"
-                  placeholder="السن"
+                  placeholder={t("dashboard.age")}
                 />
               </div>
 
               {/* نوع الخدمة */}
               <div>
-                <label className="block text-gray-700 font-semibold mb-1">نوع الخدمة</label>
+                <label className="block text-gray-700 font-semibold mb-1">{t("dashboard.serviceType")}</label>
                 <select
                   value={serviceType}
                   onChange={(e) => {
                     setServiceType(e.target.value);
                     setServiceItem("");
                     setServicePrice("");
+                    setShowServiceSuggestions(false);
                     setSelectedDoctorName("");
                     setProcedureDetails("");
                     setSelectedRoom("");
                   }}
-                  className="w-full border border-gray-300 rounded-lg p-2 mb-3"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-3 text-base mb-3"
                 >
-                  <option value="طوارئ">طوارئ</option>
-                  <option value="معمل">معمل</option>
-                  <option value="مستلزمات">مستلزمات</option>
-                  <optgroup label="كشوفات العيادات">
+                  <option value="طوارئ">{t("dashboard.emergency")}</option>
+                  <option value="معمل">{t("dashboard.lab")}</option>
+                  <option value="مستلزمات">{t("dashboard.supplies")}</option>
+                  <optgroup label={t("dashboard.clinicExams")}>
                     {Array.from(new Set(doctors.map((d) => d.specialty))).map(
                       (spec, idx) => (
                         <option key={idx} value={`كشف ${spec}`}>
-                          كشف {spec}
+                          {t("dashboard.consultation")} {spec}
                         </option>
                       ),
                     )}
@@ -589,47 +701,145 @@ const handleSwap = (patientToSwap: Patient) => {
                 </select>
 
                 {serviceCatalog && (
-                  <div className="mb-3">
+                  <div className="relative mb-3 w-full">
                     <label
                       htmlFor="service-item"
                       className="block text-gray-700 font-semibold mb-1"
                     >
-                      {serviceType === "معمل" ? "اسم التحليل" : "اسم المستلزم"}
+                      {serviceType === "معمل"
+                        ? t("dashboard.labName")
+                        : t("dashboard.supplyName")}
                     </label>
                     <input
                       id="service-item"
-                      list="service-catalog-options"
-                      value={serviceItem}
+                      ref={serviceInputRef}
+                      value={
+                        language === "en"
+                          ? serviceCatalog.find((item) => item.ar === serviceItem)
+                              ?.en ?? serviceItem
+                          : serviceItem
+                      }
                       onChange={(e) => {
                         const nextValue = e.target.value;
                         const selectedItem = serviceCatalog.find(
-                          (item) => item.ar === nextValue,
+                          (item) => item.ar === nextValue || item.en === nextValue,
                         );
                         const previousItem = serviceCatalog.find(
-                          (item) => item.ar === serviceItem,
+                          (item) =>
+                            item.ar === serviceItem || item.en === serviceItem,
                         );
-                        setServiceItem(nextValue);
+                        setServiceItem(selectedItem?.ar ?? nextValue);
                         if (selectedItem?.defaultPrice !== undefined) {
                           setServicePrice(String(selectedItem.defaultPrice));
                         } else if (previousItem?.defaultPrice !== undefined) {
                           setServicePrice("");
                         }
+                        setHighlightedServiceIndex(0);
+                        setShowServiceSuggestions(true);
                       }}
-                      className="w-full border border-gray-300 rounded-lg p-2"
+                      onFocus={() => {
+                        setShowServiceSuggestions(true);
+                        if (window.matchMedia("(max-width: 639px)").matches) {
+                          window.setTimeout(
+                            () =>
+                              serviceInputRef.current?.scrollIntoView({
+                                block: "start",
+                                behavior: "smooth",
+                              }),
+                            300,
+                          );
+                        }
+                      }}
+                      onBlur={() =>
+                        setTimeout(() => setShowServiceSuggestions(false), 200)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setShowServiceSuggestions(false);
+                        } else if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          setShowServiceSuggestions(true);
+                          if (filteredServiceCatalog.length > 0) {
+                            setHighlightedServiceIndex((index) =>
+                              Math.min(
+                                index + 1,
+                                filteredServiceCatalog.length - 1,
+                              ),
+                            );
+                          }
+                        } else if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setHighlightedServiceIndex((index) =>
+                            Math.max(index - 1, 0),
+                          );
+                        } else if (
+                          e.key === "Enter" &&
+                          showServiceSuggestions &&
+                          filteredServiceCatalog[highlightedServiceIndex]
+                        ) {
+                          e.preventDefault();
+                          selectServiceCatalogItem(
+                            filteredServiceCatalog[highlightedServiceIndex]!,
+                          );
+                        }
+                      }}
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={showServiceSuggestions}
+                      aria-controls="service-catalog-options"
+                      aria-activedescendant={
+                        showServiceSuggestions &&
+                        filteredServiceCatalog[highlightedServiceIndex]
+                          ? `service-option-${filteredServiceCatalog[highlightedServiceIndex]!.id}`
+                          : undefined
+                      }
+                      autoComplete="off"
+                      className="w-full border border-gray-300 rounded-lg px-3 py-3 text-base"
                       placeholder={
                         serviceType === "معمل"
-                          ? "اختر تحليلاً أو اكتب اسماً مخصصاً"
-                          : "اختر مستلزماً أو اكتب اسماً مخصصاً"
+                          ? t("dashboard.labPlaceholder")
+                          : t("dashboard.supplyPlaceholder")
                       }
                       required
                     />
-                    <datalist id="service-catalog-options">
-                      {serviceCatalog.map((item) => (
-                        <option key={item.id} value={item.ar}>
-                          {item.en}
-                        </option>
-                      ))}
-                    </datalist>
+                    <div
+                      id="service-catalog-options"
+                      role="listbox"
+                      hidden={!showServiceSuggestions}
+                      className="absolute z-20 mt-1 max-h-[300px] w-full overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white shadow-lg"
+                    >
+                      {filteredServiceCatalog.length > 0 ? (
+                        filteredServiceCatalog.map((item, index) => (
+                          <button
+                            id={`service-option-${item.id}`}
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={highlightedServiceIndex === index}
+                            onTouchStart={() =>
+                              setHighlightedServiceIndex(index)
+                            }
+                            onClick={() => selectServiceCatalogItem(item)}
+                            className={`block w-full px-3 py-3 text-start text-base ${
+                              highlightedServiceIndex === index
+                                ? "bg-blue-100 text-blue-900"
+                                : "text-gray-800"
+                            }`}
+                          >
+                            <span className="block">
+                              {language === "en" ? item.en : item.ar}
+                            </span>
+                            <span className="block text-sm text-gray-500">
+                              {language === "en" ? item.ar : item.en}
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="px-3 py-3 text-base text-gray-600">
+                          {t("dashboard.noCatalogResults")}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -642,8 +852,8 @@ const handleSwap = (patientToSwap: Patient) => {
                     className="block text-gray-700 font-semibold mb-1"
                   >
                     {serviceType === "معمل" || serviceType === "مستلزمات"
-                      ? "الدكتور المحول (اختياري)"
-                      : "الدكتور (اختياري)"}
+                      ? t("dashboard.referringDoctor")
+                      : t("dashboard.doctorOptional")}
                   </label>
                 <select
                       id="ordering-doctor"
@@ -672,7 +882,7 @@ const handleSwap = (patientToSwap: Patient) => {
                       }}
                       className="w-full border border-gray-300 rounded-lg p-2 bg-blue-50"
                     >
-                      <option value="">-- بدون دكتور (تحويل خارجي) --</option>
+                      <option value="">{t("dashboard.noDoctor")}</option>
                     {doctors
   .filter((d) => {
     if (["طوارئ", "معمل", "مستلزمات"].includes(serviceType)) return true;
@@ -682,7 +892,7 @@ const handleSwap = (patientToSwap: Patient) => {
   .map((doc, idx) => (
     // استخدمنا idx (رقم الترتيب) بدلاً من id كخطة بديلة
     <option key={doc.id || idx} value={doc.id}>
-      {doc.name} ({doc.specialty}) - {doc.price} ج.م
+      {doc.name} ({doc.specialty}) - {doc.price} {t("common.currency")}
     </option>
   ))}
                     </select>
@@ -696,7 +906,7 @@ const handleSwap = (patientToSwap: Patient) => {
                     htmlFor="procedure-details"
                     className="block text-gray-700 font-semibold mb-1"
                   >
-                    تفاصيل الإجراء / الملاحظات
+                    {t("dashboard.procedureDetails")}
                   </label>
                   <textarea
                     id="procedure-details"
@@ -704,18 +914,20 @@ const handleSwap = (patientToSwap: Patient) => {
                     onChange={(e) => setProcedureDetails(e.target.value)}
                     className="w-full border border-gray-300 rounded-lg p-2"
                     rows={3}
-                    dir="rtl"
-                    placeholder="اكتب تفاصيل الإجراء أو الملاحظات..."
+                    dir={language === "ar" ? "rtl" : "ltr"}
+                    placeholder={t("dashboard.procedurePlaceholder")}
                   />
-                  <div className="mt-2 flex flex-wrap gap-2" dir="rtl">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {procedureQuickOptions.map((option) => (
                       <button
                         key={option}
                         type="button"
-                        onClick={() => setProcedureDetails(option)}
+                        onClick={() =>
+                          setProcedureDetails(translateProcedureOption(option, t))
+                        }
                         className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-sm text-blue-700 hover:bg-blue-100"
                       >
-                        {option}
+                        {translateProcedureOption(option, t)}
                       </button>
                     ))}
                   </div>
@@ -724,29 +936,29 @@ const handleSwap = (patientToSwap: Patient) => {
 
               {/* السعر */}
               <div>
-                <label className="block text-gray-700 font-semibold mb-1">السعر (ج.م)</label>
+                <label className="block text-gray-700 font-semibold mb-1">{t("dashboard.price")}</label>
                 <input
                   type="number"
                   value={servicePrice}
                   onChange={(e) => setServicePrice(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg p-2"
-                  placeholder="أدخل السعر"
+                  placeholder={t("dashboard.enterPrice")}
                 />
               </div>
               {/* وسيلة الدفع */}
 
               <div>
-  <label className="block text-gray-700 font-semibold mb-1">وسيلة الدفع</label>
+  <label className="block text-gray-700 font-semibold mb-1">{t("dashboard.paymentMethod")}</label>
   <select
   value={paymentMethod}
   onChange={(e) => setPaymentMethod(e.target.value)}
   className="w-full border border-gray-300 rounded-lg p-2 bg-white text-gray-800 focus:ring-2 focus:ring-blue-500"
 >
-  <option value="كاش">كاش (نقدي)</option>
-  <option value="فيزا">فيزا / ماستركارد</option>
-  <option value="انستاباي">انستاباي (InstaPay)</option>
-  <option value="محفظة إلكترونية">محفظة إلكترونية (فودافون كاش، إلخ)</option>
-  <option value="تحويل بنكي">تحويل بنكي</option>
+  <option value="كاش">{t("dashboard.cash")}</option>
+  <option value="فيزا">{t("dashboard.card")}</option>
+  <option value="انستاباي">{t("dashboard.instapay")}</option>
+  <option value="محفظة إلكترونية">{t("dashboard.wallet")}</option>
+  <option value="تحويل بنكي">{t("dashboard.bankTransfer")}</option>
 </select>
 </div>
 
@@ -755,7 +967,7 @@ const handleSwap = (patientToSwap: Patient) => {
                 type="submit"
                 className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg transition"
               >
-                حفظ وطباعة
+                {t("dashboard.saveAndPrint")}
               </button>
             </form>
           </div>
@@ -765,35 +977,35 @@ const handleSwap = (patientToSwap: Patient) => {
         {activeTab === "list" && (
           <div className="bg-white p-6 rounded-xl shadow-xl w-full max-w-4xl">
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-2xl font-bold text-gray-800">سجل المرضى</h2>
+              <h2 className="text-2xl font-bold text-gray-800">{t("dashboard.patientListTab")}</h2>
 
               {/* عرض الإيرادات للمدير فقط */}
               {userRole === "admin" && todayDate && (
                   <div className="bg-green-100 text-green-800 px-4 py-2 rounded-lg font-bold">
-                    إيرادات اليوم: {todayRevenue} ج.م
+                    {t("dashboard.todayRevenue")} {todayRevenue} {t("common.currency")}
                   </div>
                 )}
             </div>
 
             <input
               type="text"
-              placeholder="ابحث بالاسم أو رقم الهاتف..."
+              placeholder={t("dashboard.searchPatients")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full border border-gray-300 rounded-lg p-3 mb-4 focus:ring-2 focus:ring-blue-500"
             />
 
             <div className="overflow-x-auto">
-              <table className="w-full text-right border-collapse">
+              <table className="w-full text-start border-collapse">
                 <thead>
                   <tr className="bg-gray-100 text-gray-700">
-                    <th className="p-3 border-b">رقم الدور</th>
-                    <th className="p-3 border-b">الاسم</th>
-                    <th className="p-3 border-b">الخدمة</th>
-                    <th className="p-3 border-b">السعر</th>
-                    <th className="p-3 border-b">التاريخ</th>
-                    <th className="p-3 border-b">الوقت</th>
-                    <th className="p-3 border-b">الإجراءات</th>
+                    <th className="p-3 border-b">{t("dashboard.queueNumber")}</th>
+                    <th className="p-3 border-b">{t("dashboard.name")}</th>
+                    <th className="p-3 border-b">{t("dashboard.service")}</th>
+                    <th className="p-3 border-b">{t("dashboard.price")}</th>
+                    <th className="p-3 border-b">{t("dashboard.date")}</th>
+                    <th className="p-3 border-b">{t("dashboard.time")}</th>
+                    <th className="p-3 border-b">{t("dashboard.actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -804,25 +1016,25 @@ const handleSwap = (patientToSwap: Patient) => {
                       </td>
                       <td className="p-3 border-b">{p.name}</td>
                       <td className="p-3 border-b">
-                        <div>{p.service}</div>
+                        <div>{translateServiceLabel(p.service, language, t)}</div>
                         {p.doctorName && (
                           <div className="text-xs text-gray-500">
-                            الدكتور: {p.doctorName}
+                            {t("dashboard.doctorLabel")} {p.doctorName}
                           </div>
                         )}
                         {p.procedureDetails && (
                           <div className="text-xs text-gray-500">
-                            التفاصيل: {p.procedureDetails}
+                            {t("dashboard.detailsLabel")} {p.procedureDetails}
                           </div>
                         )}
                       </td>
-                      <td className="p-3 border-b">{p.price} ج.م</td>
+                      <td className="p-3 border-b">{p.price} {t("common.currency")}</td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.date}</td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.time}</td>
                       <td className="p-3 border-b text-sm">
                         <div className="flex gap-2">
-                          <button onClick={() => handleRefund(p)} className="bg-red-100 text-red-600 px-2 py-1 rounded text-xs hover:bg-red-200">استرجاع</button>
-                          <button onClick={() => handleSwap(p)} className="bg-blue-100 text-blue-600 px-2 py-1 rounded text-xs hover:bg-blue-200">استبدال</button>
+                          <button onClick={() => handleRefund(p)} className="bg-red-100 text-red-600 px-2 py-1 rounded text-xs hover:bg-red-200">{t("dashboard.refund")}</button>
+                          <button onClick={() => handleSwap(p)} className="bg-blue-100 text-blue-600 px-2 py-1 rounded text-xs hover:bg-blue-200">{t("dashboard.replace")}</button>
                         </div>
                         </td>
                     </tr>
@@ -830,7 +1042,7 @@ const handleSwap = (patientToSwap: Patient) => {
                   {filteredPatients.length === 0 && (
                     <tr>
                       <td colSpan={7} className="text-center p-6 text-gray-500">
-                        لا توجد نتائج مطابقة
+                        {t("dashboard.noResults")}
                       </td>
                     </tr>
                   )}
@@ -842,7 +1054,7 @@ const handleSwap = (patientToSwap: Patient) => {
       </div>
 
       {/* منطقة الطباعة */}
-      <div className="hidden print:block print-area" dir="rtl">
+      <div className="hidden print:block print-area" dir={language === "ar" ? "rtl" : "ltr"}>
         {printData && (
           <div
             style={{
@@ -876,7 +1088,7 @@ const handleSwap = (patientToSwap: Patient) => {
                 fontWeight: "bold",
               }}
             >
-              {clinicName || "المركز الطبي"}
+              {clinicName || t("dashboard.printClinic")}
             </h2>
             {clinicPhone && (
               <p style={{ textAlign: "center", margin: "0 0 5px 0", fontSize: "11px" }}>
@@ -893,51 +1105,51 @@ const handleSwap = (patientToSwap: Patient) => {
             <div style={{ fontSize: "12px", lineHeight: "1.6" }}>
               {/* رقم الدور مع اسم القسم */}
               <p style={{ margin: "3px 0" }}>
-                <strong>رقم الدور:</strong> {printData.queueNumber}{" "}
+                <strong>{t("dashboard.queueNumber")}:</strong> {printData.queueNumber}{" "}
               </p>
               <p style={{ margin: "3px 0" }}>
-                <strong>الخدمة:</strong> {printData.service}
+                <strong>{t("dashboard.service")}:</strong> {translateServiceLabel(printData.service, language, t)}
               </p>
               {printData.procedureDetails && (
                 <p style={{ margin: "3px 0" }}>
-                  <strong>تفاصيل الإجراء / الملاحظات:</strong>{" "}
+                  <strong>{t("dashboard.procedureDetails")}:</strong>{" "}
                   {printData.procedureDetails}
                 </p>
               )}
               {/* ({printData.category}) */}
               <p style={{ margin: "3px 0" }}>
-                <strong>التاريخ:</strong> {printData.date}
+                <strong>{t("dashboard.date")}:</strong> {printData.date}
               </p>
               <p style={{ margin: "3px 0" }}>
-                <strong>الوقت:</strong> {printData.time}
+                <strong>{t("dashboard.time")}:</strong> {printData.time}
               </p>
               <hr style={{ border: "0.5px dashed black", margin: "5px 0" }} />
               <p style={{ margin: "3px 0" }}>
-                <strong>الاسم:</strong> {printData.name}
+                <strong>{t("dashboard.name")}:</strong> {printData.name}
               </p>
               <p style={{ margin: "3px 0" }}>
-                <strong>السن:</strong> {printData.age}
+                <strong>{t("dashboard.age")}:</strong> {printData.age}
               </p>
               {printData.doctorName && (
                 <>
                   <p style={{ margin: "3px 0" }}>
-                    <strong>الدكتور:</strong> {printData.doctorName}
+                    <strong>{t("dashboard.printDoctor")}:</strong> {printData.doctorName}
                   </p>
                   {printData.room && (
                     <p style={{ margin: "3px 0" }}>
-                      <strong>رقم الغرفة:</strong> {printData.room}
+                      <strong>{t("dashboard.roomNumber")}</strong> {printData.room}
                     </p>
                   )}
                 </>
               )}
 
               <p style={{ margin: "3px 0" }}>
-                <strong>السعر:</strong> {printData.price} ج.م
+                <strong>{t("dashboard.price")}:</strong> {printData.price} {t("common.currency")}
               </p>
 
               {printData.paymentMethod && (
                 <p style={{ margin: "3px 0" }}>
-                <strong>طريقة الدفع:</strong> {printData.paymentMethod}
+                <strong>{t("dashboard.printPaymentMethod")}</strong> {translatePaymentMethod(printData.paymentMethod, t)}
                 </p>
                 )}
             </div>
@@ -950,7 +1162,7 @@ const handleSwap = (patientToSwap: Patient) => {
                 fontSize: "10px",
               }}
             >
-              نتمني لكم الشفاء العاجل - يرجى الانتظار في صالة الانتظار
+              {t("dashboard.recoveryWish")}
             </p>
           </div>
         )}

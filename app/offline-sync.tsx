@@ -102,6 +102,7 @@ async function runSync() {
         const message = getSyncErrorMessage(error);
         console.error("Clinic data synchronization failed.", message, error);
         updateSyncState("error", message);
+        syncRequestedWhileRunning = false;
       }
     } while (syncRequestedWhileRunning && navigator.onLine);
   })().finally(() => {
@@ -144,16 +145,20 @@ export default function OfflineSync() {
     const handleSync = () => {
       void runSync();
     };
-    const handleAuthChange = () => {
-      window.setTimeout(handleSync, 0);
-    };
     const supabase = getSupabaseClient();
-    const { data } = supabase.auth.onAuthStateChange(handleAuthChange);
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (
+        !session ||
+        (event !== "INITIAL_SESSION" && event !== "SIGNED_IN")
+      ) {
+        return;
+      }
+      window.setTimeout(handleSync, 0);
+    });
 
     window.addEventListener("online", handleSync);
     window.addEventListener("clinic-sync-needed", handleSync);
     window.addEventListener("focus", handleSync);
-    handleSync();
 
     return () => {
       data.subscription.unsubscribe();

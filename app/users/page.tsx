@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth";
 import { navigateTo } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
+import { useTranslations } from "@/components/LanguageProvider";
 
 interface User {
   id: string;
@@ -24,12 +25,14 @@ interface UsersResponse {
 
 export default function UsersPage() {
   const router = useRouter();
+  const t = useTranslations();
   const [users, setUsers] = useState<User[]>([]);
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [profileError, setProfileError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -75,13 +78,13 @@ export default function UsersPage() {
       })
       .catch((error: unknown) => {
         console.error("Unable to load the signed-in user.", error);
-        if (active) navigateTo("/login", () => router.replace("/login"));
+        if (active) setProfileError(t("common.authCheckFailed"));
       });
 
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, t]);
 
   const handleAddUser = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -162,6 +165,25 @@ export default function UsersPage() {
       );
     }
   };
+
+  if (profileError) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-gray-100 p-6">
+        <div className="rounded-xl bg-white p-6 text-center shadow">
+          <p role="alert" className="mb-4 text-red-700">
+            {profileError}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white"
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div dir="rtl" className="min-h-screen bg-gray-100 p-6">

@@ -17,6 +17,7 @@ import {
 } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 
 interface LoginResponse {
   error?: string;
@@ -24,11 +25,14 @@ interface LoginResponse {
   refreshToken?: string;
 }
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "حدث خطأ غير معروف.";
+function errorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
 }
 
-function requestLegacyDataMigration(role: AppProfile["role"]) {
+function requestLegacyDataMigration(
+  role: AppProfile["role"],
+  t: ReturnType<typeof useTranslations>,
+) {
   if (
     role !== "admin" ||
     hasLegacyMigrationCompleted() ||
@@ -42,16 +46,18 @@ function requestLegacyDataMigration(role: AppProfile["role"]) {
   if (total === 0 && !hasLegacyDataToMigrate()) return;
 
   const confirmed = window.confirm(
-    `سيتم ترحيل البيانات الموجودة على هذا الجهاز إلى مساحة المركز:\n` +
-      `المرضى: ${summary.patients}\n` +
-      `الأطباء: ${summary.doctors}\n` +
-      `المصروفات: ${summary.expenses}\n\n` +
-      "لن يتم ترحيل حسابات المستخدمين أو كلمات المرور. هل تريد المتابعة؟",
+    `${t("login.migrationTitle")}\n` +
+      `${t("login.patients")}: ${summary.patients}\n` +
+      `${t("login.doctors")}: ${summary.doctors}\n` +
+      `${t("login.expenses")}: ${summary.expenses}\n\n` +
+      t("login.migrationWarning"),
   );
   if (confirmed) queueLegacyDataMigration();
 }
 
 export default function LoginPage() {
+  const t = useTranslations();
+  const { language } = useLanguage();
   const [clinicCode, setClinicCode] = useState("");
   const [usernameOrEmail, setUsernameOrEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -74,24 +80,24 @@ export default function LoginPage() {
         }
       })
       .catch((profileError: unknown) => {
-        if (active) setError(errorMessage(profileError));
+        if (active) setError(errorMessage(profileError, t("common.unknownError")));
       });
 
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, t]);
 
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
 
     if (!isSupabaseConfigured()) {
-      setError("إعدادات الدخول غير مكتملة. يرجى المحاولة لاحقًا.");
+      setError(t("login.incompleteSettings"));
       return;
     }
     if (!navigator.onLine) {
-      setError("اتصل بالإنترنت لتسجيل الدخول، أو استخدم الدخول دون اتصال على هذا الجهاز.");
+      setError(t("login.onlineRequired"));
       return;
     }
 
@@ -105,7 +111,7 @@ export default function LoginPage() {
       });
       const result = (await response.json()) as LoginResponse;
       if (!response.ok || !result.accessToken || !result.refreshToken) {
-        throw new Error(result.error || "رمز المركز أو بيانات الدخول غير صحيحة.");
+        throw new Error(result.error || t("login.invalidCredentials"));
       }
       const supabase = getSupabaseClient();
       const { error: sessionError } = await supabase.auth.setSession({
@@ -117,16 +123,19 @@ export default function LoginPage() {
       const profile = await getCurrentProfile(true);
       if (!profile) {
         await supabase.auth.signOut({ scope: "local" });
-        throw new Error("تعذر تحميل بيانات المركز. تحقق من إعداد قاعدة البيانات.");
+        throw new Error(t("login.profileLoadError"));
       }
 
       cacheProfile(profile);
-      localStorage.setItem("loginTime", new Date().toLocaleTimeString("ar-EG"));
-      requestLegacyDataMigration(profile.role);
+      localStorage.setItem(
+        "loginTime",
+        new Date().toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US"),
+      );
+      requestLegacyDataMigration(profile.role, t);
       router.refresh();
-      navigateTo("/", () => router.replace("/"));
+      router.push("/");
     } catch (loginError) {
-      setError(errorMessage(loginError));
+      setError(errorMessage(loginError, t("common.unknownError")));
     } finally {
       setIsSubmitting(false);
     }
@@ -135,11 +144,11 @@ export default function LoginPage() {
   const continueOffline = () => {
     const profile = getCachedProfile();
     if (navigator.onLine) {
-      setError("استخدم تسجيل الدخول المعتاد أثناء الاتصال بالإنترنت.");
+      setError(t("login.useOnlineLogin"));
       return;
     }
     if (!profile) {
-      setError("سجّل الدخول عبر الإنترنت مرة واحدة على هذا الجهاز أولًا.");
+      setError(t("login.signInOnce"));
       return;
     }
     navigateTo("/", () => router.push("/"));
@@ -156,46 +165,47 @@ export default function LoginPage() {
         body: JSON.stringify({ email: recoveryEmail }),
       });
       if (!response.ok) {
-        throw new Error("تعذر إكمال الطلب. حاول مرة أخرى.");
+        throw new Error(t("login.recoveryError"));
       }
 
       setIsForgotCodeOpen(false);
       setRecoveryEmail("");
-      window.alert("إذا كان البريد مسجلاً، فقد تم إرسال رمز المركز إليه.");
+      window.alert(t("login.recoverySent"));
     } catch (recoveryRequestError) {
-      setRecoveryError(errorMessage(recoveryRequestError));
+      setRecoveryError(
+        errorMessage(recoveryRequestError, t("common.unknownError")),
+      );
     } finally {
       setIsRecoveringCode(false);
     }
   };
 
   return (
-    <main
-      dir="rtl"
-      className="flex min-h-screen items-center justify-center bg-gray-100 p-4"
-    >
+    <main className="flex min-h-screen items-center justify-center bg-gray-100 p-4">
       <div className="w-full max-w-sm rounded-xl bg-white p-8 shadow-xl">
         <h1 className="mb-2 text-center text-2xl font-bold text-blue-700">
-          تسجيل الدخول
+          {t("login.title")}
         </h1>
         <p className="mb-6 text-center text-sm text-gray-600">
-          الموظف يدخل برمز المركز واسم المستخدم. يمكن للمالك استخدام بريده الإلكتروني.
+          {t("login.description")}
         </p>
         <form onSubmit={handleLogin} className="space-y-4">
           <label className="block">
-            <span className="mb-1 block font-semibold text-gray-700">رمز المركز</span>
+            <span className="mb-1 block font-semibold text-gray-700">
+              {t("login.clinicCode")}
+            </span>
             <input
               required
               value={clinicCode}
               onChange={(event) => setClinicCode(event.target.value.toUpperCase())}
               className="w-full rounded-lg border p-2"
-              placeholder="يظهر للمالك بعد التسجيل"
+              placeholder={t("login.clinicCodePlaceholder")}
               autoComplete="organization"
             />
           </label>
           <label className="block">
             <span className="mb-1 block font-semibold text-gray-700">
-              اسم المستخدم أو البريد الإلكتروني
+              {t("login.usernameOrEmail")}
             </span>
             <input
               required
@@ -206,7 +216,9 @@ export default function LoginPage() {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block font-semibold text-gray-700">كلمة المرور</span>
+            <span className="mb-1 block font-semibold text-gray-700">
+              {t("login.password")}
+            </span>
             <input
               required
               type="password"
@@ -221,7 +233,7 @@ export default function LoginPage() {
             disabled={isSubmitting}
             className="w-full rounded-lg bg-blue-700 py-3 font-bold text-white disabled:opacity-50"
           >
-            {isSubmitting ? "جارٍ التحقق..." : "دخول"}
+            {isSubmitting ? t("login.checking") : t("login.submit")}
           </button>
         </form>
         <button
@@ -232,14 +244,14 @@ export default function LoginPage() {
           }}
           className="mt-3 w-full text-center text-sm font-semibold text-blue-700 underline"
         >
-          نسيت رمز المركز؟
+          {t("login.forgotClinicCode")}
         </button>
         <button
           type="button"
           onClick={continueOffline}
           className="mt-3 w-full rounded-lg border border-blue-700 py-2 font-bold text-blue-700"
         >
-          متابعة دون اتصال على هذا الجهاز
+          {t("login.continueOffline")}
         </button>
         {error && (
           <p role="alert" className="mt-4 text-sm text-red-700">
@@ -247,20 +259,19 @@ export default function LoginPage() {
           </p>
         )}
         <p className="mt-5 text-center text-sm text-gray-600">
-          هل تريد إنشاء مساحة لمركزك؟{" "}
+          {t("login.createClinicPrompt")}{" "}
           <button
             type="button"
             onClick={() => router.push("/register")}
             className="font-semibold text-blue-700 underline"
           >
-            تسجيل مركز جديد
+            {t("login.createClinic")}
           </button>
         </p>
       </div>
       {isForgotCodeOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          dir="rtl"
         >
           <section
             role="dialog"
@@ -272,15 +283,15 @@ export default function LoginPage() {
               id="forgot-code-title"
               className="mb-2 text-xl font-bold text-gray-800"
             >
-              استعادة رمز المركز
+              {t("login.recoverTitle")}
             </h2>
             <p className="mb-5 text-sm text-gray-600">
-              أدخل البريد الإلكتروني المسجل لإرسال رمز المركز إليه.
+              {t("login.recoverDescription")}
             </p>
             <form onSubmit={handleForgotCode} className="space-y-4">
               <label className="block">
                 <span className="mb-1 block font-semibold text-gray-700">
-                  البريد الإلكتروني
+                  {t("login.email")}
                 </span>
                 <input
                   type="email"
@@ -302,7 +313,7 @@ export default function LoginPage() {
                 disabled={isRecoveringCode}
                 className="w-full rounded-lg bg-blue-700 py-2 font-bold text-white disabled:opacity-50"
               >
-                {isRecoveringCode ? "جارٍ إرسال الطلب..." : "إرسال رمز المركز"}
+                {isRecoveringCode ? t("login.sending") : t("login.sendCode")}
               </button>
               <button
                 type="button"
@@ -310,7 +321,7 @@ export default function LoginPage() {
                 onClick={() => setIsForgotCodeOpen(false)}
                 className="w-full rounded-lg border py-2 font-semibold text-gray-700 disabled:opacity-50"
               >
-                إلغاء
+                {t("common.cancel")}
               </button>
             </form>
           </section>

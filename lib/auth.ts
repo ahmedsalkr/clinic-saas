@@ -64,8 +64,12 @@ function isTransientAuthError(error: unknown) {
   );
 }
 
-function isMissingAuthSessionError(error: unknown) {
-  return error instanceof Error && error.name === "AuthSessionMissingError";
+function isUnauthenticatedAuthError(error: unknown) {
+  return (
+    error instanceof Error &&
+    (error.name === "AuthSessionMissingError" ||
+      ("status" in error && error.status === 401))
+  );
 }
 
 function getLegacySupabaseSession(): LegacySupabaseSession | null {
@@ -207,7 +211,7 @@ async function loadCurrentProfile(
       error: sessionError,
     } = await supabase.auth.getSession();
     if (sessionError) {
-      if (isMissingAuthSessionError(sessionError)) {
+      if (isUnauthenticatedAuthError(sessionError)) {
         clearCachedProfileForRequest(requestVersion);
         return null;
       }
@@ -228,13 +232,7 @@ async function loadCurrentProfile(
         });
       if (migrationError) {
         if (cached && isTransientAuthError(migrationError)) return cached;
-        if (
-          isMissingAuthSessionError(migrationError) ||
-          (migrationError instanceof Error &&
-            "status" in migrationError &&
-            typeof migrationError.status === "number" &&
-            [400, 401].includes(migrationError.status))
-        ) {
+        if (isUnauthenticatedAuthError(migrationError)) {
           localStorage.removeItem(legacySession.storageKey);
           clearCachedProfileForRequest(requestVersion);
           return null;
@@ -254,7 +252,7 @@ async function loadCurrentProfile(
     } = await supabase.auth.getUser();
 
     if (userError) {
-      if (isMissingAuthSessionError(userError)) {
+      if (isUnauthenticatedAuthError(userError)) {
         clearCachedProfileForRequest(requestVersion);
         return null;
       }
@@ -323,7 +321,7 @@ async function loadCurrentProfile(
     if (requestVersion === profileRequestVersion) cacheProfile(currentProfile);
     return currentProfile;
   } catch (error) {
-    if (isMissingAuthSessionError(error)) {
+    if (isUnauthenticatedAuthError(error)) {
       clearCachedProfileForRequest(requestVersion);
       return null;
     }
