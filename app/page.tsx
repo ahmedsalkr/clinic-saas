@@ -115,7 +115,7 @@ export default function Home() {
   const router = useRouter();
   const { isNavigating, navigate } = useSafeNavigation();
   const t = useTranslations();
-  const { language } = useLanguage();
+  const { language, direction } = useLanguage();
   const [activeTab, setActiveTab] = useState<"register" | "list">("register");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [selectedRoom, setSelectedRoom] = useState("");
@@ -292,7 +292,7 @@ export default function Home() {
       procedureDetails: procedureDetails.trim(),
       room: selectedRoom,
       category: serviceType,
-      addedBy: localStorage.getItem("userName") || "مجهول",
+      addedBy: localStorage.getItem("userName") || t("dashboard.unknown"),
       paymentMethod: paymentMethod,
     };
 
@@ -446,7 +446,10 @@ const handleSwap = (patientToSwap: Patient) => {
 
   return (
     <>
-      <div className="print:hidden min-h-screen bg-gray-100 flex flex-col items-center py-10 px-4">
+      <div
+        dir={direction}
+        className="print:hidden min-h-screen bg-gray-100 flex flex-col items-center py-10 px-4"
+      >
         {/* شريط المستخدم العلوي */}
         <div className="w-full max-w-5xl flex flex-wrap justify-between items-center mb-4 gap-3 text-gray-600 bg-white p-3 rounded-lg shadow-sm">
           <div>
@@ -454,7 +457,7 @@ const handleSwap = (patientToSwap: Patient) => {
               {clinicLogoUrl && (
                 <span
                   role="img"
-                  aria-label={`${language === "ar" ? "شعار" : "Logo"} ${clinicName}`}
+                  aria-label={`${t("dashboard.clinicLogo")} ${clinicName}`}
                   className="h-10 w-10 rounded bg-contain bg-center bg-no-repeat"
                   style={{ backgroundImage: `url("${clinicLogoUrl}")` }}
                 />
@@ -469,8 +472,8 @@ const handleSwap = (patientToSwap: Patient) => {
                 )}
               </div>
             </div>
-            {t("dashboard.greeting")} <strong>{displayName}</strong> |{" "}
-            {t("dashboard.loginTime")} {loginTime}
+            {t("dashboard.welcome", { name: displayName })}{" "}
+            {t("dashboard.signInTime", { time: loginTime })}
 </div>
           <div className="flex flex-wrap gap-3">
             {/* زر المصروفات (يظهر للجميع) */}
@@ -480,8 +483,8 @@ const handleSwap = (patientToSwap: Patient) => {
               className="text-red-600 hover:underline font-bold"
             >
               {userRole === "admin"
-                ? t("dashboard.admin")
-                : t("dashboard.expenses")}
+                ? t("nav.adminDashboard")
+                : t("nav.recordExpenses")}
             </button>
             {/* أزرار المدير فقط */}
             {userRole === "admin" && (
@@ -491,14 +494,14 @@ const handleSwap = (patientToSwap: Patient) => {
                     onClick={() => navigate("/users")}
                     className="text-orange-600 hover:underline font-bold"
                   >
-                    {t("dashboard.users")}
+                    {t("nav.manageUsers")}
                   </button>
                   <button
                     disabled={isNavigating}
                     onClick={() => navigate("/settings")}
                     className="text-teal-700 hover:underline font-bold"
                   >
-                    {t("dashboard.clinicSettings")}
+                    {t("nav.clinicDetails")}
                   </button>
                 </>
               )}
@@ -509,7 +512,7 @@ const handleSwap = (patientToSwap: Patient) => {
               onClick={() => navigate("/doctors")}
               className="text-purple-600 hover:underline font-bold"
             >
-              {t("dashboard.doctors")}
+              {t("nav.manageDoctors")}
             </button>
 
             {/* زر تسجيل الخروج (للجميع) */}
@@ -528,7 +531,7 @@ const handleSwap = (patientToSwap: Patient) => {
               }}
               className="text-red-500 hover:underline"
             >
-              {t("dashboard.logout")}
+              {t("dashboard.signOut")}
             </button>
           </div>
         </div>
@@ -539,13 +542,13 @@ const handleSwap = (patientToSwap: Patient) => {
             onClick={() => setActiveTab("register")}
             className={`flex-1 py-3 font-bold text-center transition ${activeTab === "register" ? "bg-blue-600 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}
           >
-            {t("dashboard.registerTab")}
+            {t("dashboard.registerPatient")}
           </button>
           <button
             onClick={() => setActiveTab("list")}
             className={`flex-1 py-3 font-bold text-center transition ${activeTab === "list" ? "bg-blue-600 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}
           >
-            {t("dashboard.patientListTab")}
+            {t("dashboard.patientRecords")}
           </button>
         </div>
 
@@ -553,7 +556,7 @@ const handleSwap = (patientToSwap: Patient) => {
         {activeTab === "register" && (
           <div className="bg-white p-4 sm:p-8 rounded-xl shadow-xl w-full max-w-md relative">
             <h1 className="text-2xl font-bold text-center text-blue-600 mb-6">
-              {t("dashboard.registerTab")}
+              {t("dashboard.registerPatient")}
             </h1>
 
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -590,14 +593,14 @@ const handleSwap = (patientToSwap: Patient) => {
                     }
                   }}
                   className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
-                  placeholder={t("dashboard.patientNamePlaceholder")}
+                  placeholder={t("dashboard.searchNamePlaceholder")}
                 />
               </div>
 
               {/* رقم التليفون مع البحث التلقائي */}
               <div className="relative">
                 <label className="block text-gray-700 font-semibold mb-1">
-                  {t("dashboard.phone")}
+                  {t("dashboard.phoneNumber")}
                 </label>
                 <input
                   type="text"
@@ -627,7 +630,7 @@ const handleSwap = (patientToSwap: Patient) => {
                     }
                   }}
                   className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
-                  placeholder={t("dashboard.phonePlaceholder")}
+                  placeholder={t("dashboard.searchPhonePlaceholder")}
                 />
               </div>
 
@@ -984,7 +987,7 @@ const handleSwap = (patientToSwap: Patient) => {
         {activeTab === "list" && (
           <div className="bg-white p-6 rounded-xl shadow-xl w-full max-w-4xl">
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-2xl font-bold text-gray-800">{t("dashboard.patientListTab")}</h2>
+              <h2 className="text-2xl font-bold text-gray-800">{t("dashboard.patientRecords")}</h2>
 
               {/* عرض الإيرادات للمدير فقط */}
               {userRole === "admin" && todayDate && (
@@ -1061,7 +1064,7 @@ const handleSwap = (patientToSwap: Patient) => {
       </div>
 
       {/* منطقة الطباعة */}
-      <div className="hidden print:block print-area" dir={language === "ar" ? "rtl" : "ltr"}>
+      <div className="hidden print:block print-area" dir={direction}>
         {printData && (
           <div
             style={{
@@ -1075,7 +1078,7 @@ const handleSwap = (patientToSwap: Patient) => {
             {clinicLogoUrl && (
               <div
                 role="img"
-                aria-label={`شعار ${clinicName}`}
+                aria-label={`${t("dashboard.clinicLogo")} ${clinicName}`}
                 style={{
                   width: "48px",
                   height: "48px",

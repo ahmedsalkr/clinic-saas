@@ -13,12 +13,13 @@ import englishMessages from "@/messages/en.json";
 
 export type Language = "ar" | "en";
 export type TranslationKey = keyof typeof arabicMessages;
+type TranslationValues = Record<string, string | number>;
 
 interface LanguageContextValue {
   language: Language;
   direction: "rtl" | "ltr";
   setLanguage: (language: Language) => void;
-  t: (key: TranslationKey) => string;
+  t: (key: TranslationKey, values?: TranslationValues) => string;
 }
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
@@ -75,8 +76,16 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       language,
       direction: language === "ar" ? "rtl" : "ltr",
       setLanguage: setStoredLanguage,
-      t: (key) =>
-        language === "ar" ? arabicMessages[key] : englishMessages[key],
+      t: (key, values) => {
+        const message =
+          language === "ar" ? arabicMessages[key] : englishMessages[key];
+        if (!values) return message;
+
+        return message.replace(/\{(\w+)\}/g, (placeholder, name: string) => {
+          const value = values[name];
+          return value === undefined ? placeholder : String(value);
+        });
+      },
     }),
     [language],
   );
