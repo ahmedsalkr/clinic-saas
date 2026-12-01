@@ -12,6 +12,7 @@
   "sync.syncing": "Syncing data...",
   "sync.synced": "Data synced.",
   "sync.pendingChanges": "Changes waiting to sync: {count}",
+  "sync.rateLimited": "The server is busy. Retrying automatically.",
   "sync.error": "Data could not be synced. Check your connection and try again.",
   "login.title": "Sign in",
   "login.description": "Employees sign in with the clinic code and username. Owners can use their email address.",

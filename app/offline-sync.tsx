@@ -15,6 +15,7 @@ type SyncStatus =
   | "syncing"
   | "synced"
   | "pending"
+  | "rate-limited"
   | "error";
 
 interface SyncState {
@@ -28,6 +29,7 @@ let syncRequestedWhileRunning = false;
 const syncListeners = new Set<() => void>();
 const offlineSnapshot: SyncState = { status: "offline", message: "" };
 const idleSnapshot: SyncState = { status: "idle", message: "" };
+const rateLimitRetryDelays = [2000, 4000, 8000] as const;
 
 function getSnapshot() {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -63,6 +65,53 @@ function getSyncErrorMessage(error: unknown) {
     : "Unknown synchronization error.";
 }
 
+function isRateLimitedError(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+
+  const status = Reflect.get(error, "status");
+  const statusCode = Reflect.get(error, "statusCode");
+  const response = Reflect.get(error, "response");
+  const responseStatus =
+    response && typeof response === "object"
+      ? Reflect.get(response, "status")
+      : undefined;
+  if (status === 429 || statusCode === 429 || responseStatus === 429) {
+    return true;
+  }
+
+  const code = Reflect.get(error, "code");
+  const message = Reflect.get(error, "message");
+  return (
+    (typeof code === "string" &&
+      ["over_request_rate_limit", "rate_limit_exceeded"].includes(code)) ||
+    (typeof message === "string" &&
+      /rate[\s_-]?limit|too many requests|\b429\b/i.test(message))
+  );
+}
+
+async function syncWithRateLimitRetry() {
+  let retryIndex = 0;
+
+  while (navigator.onLine) {
+    try {
+      return await syncClinicData();
+    } catch (error) {
+      if (!isRateLimitedError(error)) throw error;
+
+      const delay =
+        rateLimitRetryDelays[
+          Math.min(retryIndex, rateLimitRetryDelays.length - 1)
+        ] ?? 8000;
+      retryIndex += 1;
+      updateSyncState("rate-limited");
+      await new Promise<void>((resolve) => window.setTimeout(resolve, delay));
+    }
+  }
+
+  updateSyncState("offline");
+  return false;
+}
+
 function subscribe(listener: () => void) {
   syncListeners.add(listener);
   window.addEventListener("online", listener);
@@ -93,7 +142,7 @@ async function runSync() {
       syncRequestedWhileRunning = false;
       updateSyncState("syncing");
       try {
-        const synced = await syncClinicData();
+        const synced = await syncWithRateLimitRetry();
         if (!synced) {
           updateSyncState("idle");
           continue;
@@ -138,6 +187,8 @@ function getStatusText(
       return t("sync.synced");
     case "pending":
       return t("sync.pendingChanges", { count: state.message });
+    case "rate-limited":
+      return t("sync.rateLimited");
     case "error":
       return t("sync.error");
     default:
