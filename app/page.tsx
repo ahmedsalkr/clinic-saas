@@ -22,6 +22,12 @@ import {
 } from "@/lib/supabase";
 import { syncClinicNow } from "@/app/offline-sync";
 import {
+  fetchClinicServices,
+  readCachedClinicServices,
+  type ClinicService,
+  type ClinicServiceType,
+} from "@/lib/clinic-services";
+import {
   useLanguage,
   useTranslations,
   type TranslationKey,
@@ -29,7 +35,6 @@ import {
 import {
   labTests,
   medicalSupplies,
-  type MedicalCatalogItem,
 } from "@/lib/medical-data";
 import { getLocalDateString } from "@/lib/utils";
 
@@ -47,6 +52,8 @@ interface Patient {
   procedureDetails?: string;
   room?: string;
   category?: string;
+  quantity?: number;
+  unitPrice?: number;
   addedBy?: string;
   paymentMethod?: string;
 }
@@ -57,6 +64,7 @@ interface Doctor {
   phone: string;
   price: number;
   room: string;
+  is_emergency?: boolean;
 }
 
 function translateProcedureOption(
@@ -112,6 +120,10 @@ function translatePaymentMethod(
   return key ? t(key) : method;
 }
 
+function calculateServiceTotal(quantity: number, unitPrice: number) {
+  return Math.round(quantity * unitPrice * 100) / 100;
+}
+
 export default function Home() {
   const router = useRouter();
   const { isNavigating, navigate } = useSafeNavigation();
@@ -141,6 +153,8 @@ export default function Home() {
   const [serviceType, setServiceType] = useState("كشف بطن");
   const [serviceItem, setServiceItem] = useState("");
   const [servicePrice, setServicePrice] = useState("");
+  const [serviceQuantity, setServiceQuantity] = useState("1");
+  const [serviceUnitPrice, setServiceUnitPrice] = useState("");
   const [selectedDoctorName, setSelectedDoctorName] = useState("");
   const [procedureDetails, setProcedureDetails] = useState("");
 
@@ -149,6 +163,8 @@ export default function Home() {
   const [patientsList, setPatientsList] = useState<Patient[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
+  const [serviceCatalogError, setServiceCatalogError] = useState("");
 
   // حالة لإظهار الاقتراحات
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -186,7 +202,24 @@ export default function Home() {
         setClinicAddress(profile.clinicAddress);
         setClinicLogoUrl(profile.clinicLogoUrl);
         setLoginTime(localStorage.getItem("loginTime") || "");
+        const cachedServices = readCachedClinicServices(profile.clinicId);
+        setClinicServices(cachedServices);
         refreshLocalData();
+
+        if (profile.clinicId && isSupabaseConfigured()) {
+          void fetchClinicServices(profile.clinicId)
+            .then((services) => {
+              if (!active) return;
+              setClinicServices(services);
+              setServiceCatalogError("");
+            })
+            .catch((error: unknown) => {
+              console.error("Unable to load the clinic service catalog.", error);
+              if (active && cachedServices.length === 0) {
+                setServiceCatalogError(t("dashboard.serviceCatalogLoadError"));
+              }
+            });
+        }
 
         if (profile.clinicId && isSupabaseConfigured()) {
           const supabase = getSupabaseClient();
@@ -262,12 +295,31 @@ export default function Home() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const isCatalogService =
-      serviceType === "معمل" || serviceType === "مستلزمات";
+    const catalogType: ClinicServiceType | null =
+      serviceType === "خدمات"
+        ? "service"
+        : serviceType === "معمل"
+          ? "lab"
+          : serviceType === "مستلزمات"
+            ? "supply"
+            : null;
+    const isCatalogService = catalogType !== null;
+    const selectedCatalogService = clinicServices.find(
+      (item) => item.type === catalogType && item.name === serviceItem.trim(),
+    );
+    const quantity = Number(serviceQuantity);
+    const unitPrice = Number(serviceUnitPrice);
+    const totalPrice = calculateServiceTotal(quantity, unitPrice);
     if (
       !patientName ||
-      !servicePrice ||
-      (isCatalogService && !serviceItem.trim())
+      (isCatalogService &&
+        (!selectedCatalogService ||
+          !serviceUnitPrice.trim() ||
+          !Number.isInteger(quantity) ||
+          quantity < 1 ||
+          !Number.isFinite(unitPrice) ||
+          unitPrice < 0)) ||
+      (!isCatalogService && !servicePrice)
     ) {
       alert(
         isCatalogService
@@ -292,8 +344,8 @@ export default function Home() {
         name: patientName,
         phone: patientPhone,
         age: patientAge,
-        service: isCatalogService ? serviceItem.trim() : serviceType,
-        price: servicePrice,
+        service: isCatalogService ? selectedCatalogService!.name : serviceType,
+        price: String(isCatalogService ? totalPrice : Number(servicePrice)),
         queueNumber,
         date: getLocalDateString(now),
         time: now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
@@ -304,6 +356,8 @@ export default function Home() {
         procedureDetails: procedureDetails.trim(),
         room: selectedRoom,
         category: serviceType,
+        quantity: isCatalogService ? quantity : 1,
+        unitPrice: isCatalogService ? unitPrice : Number(servicePrice),
         addedBy: localStorage.getItem("userName") || t("dashboard.unknown"),
         paymentMethod: paymentMethod,
       };
@@ -321,6 +375,8 @@ export default function Home() {
       setPatientAge("");
       setServiceItem("");
       setServicePrice("");
+      setServiceQuantity("1");
+      setServiceUnitPrice("");
       setSelectedDoctorName("");
       setProcedureDetails("");
       setSelectedRoom("");
@@ -411,30 +467,31 @@ const handleSwap = (patientToSwap: Patient) => {
   const todayRevenue = patientsList
     .filter((p) => p.date === todayDate)
     .reduce((sum, p) => sum + Number(p.price), 0);
-  const serviceCatalog =
-    serviceType === "معمل"
-      ? labTests
-      : serviceType === "مستلزمات"
-        ? medicalSupplies
-        : null;
+  const serviceCatalogType: ClinicServiceType | null =
+    serviceType === "خدمات"
+      ? "service"
+      : serviceType === "معمل"
+        ? "lab"
+        : serviceType === "مستلزمات"
+          ? "supply"
+          : null;
+  const serviceCatalog = serviceCatalogType
+    ? clinicServices.filter((item) => item.type === serviceCatalogType)
+    : null;
   const filteredServiceCatalog =
     serviceCatalog?.filter((item) => {
       const searchTerm = serviceItem.trim().toLocaleLowerCase();
-      return (
-        item.ar.toLocaleLowerCase().includes(searchTerm) ||
-        item.en.toLocaleLowerCase().includes(searchTerm)
-      );
+      return item.name.toLocaleLowerCase().includes(searchTerm);
     }) ?? [];
-  const selectServiceCatalogItem = (item: MedicalCatalogItem) => {
+  const selectServiceCatalogItem = (item: ClinicService) => {
     const previousItem = serviceCatalog?.find(
-      (catalogItem) => catalogItem.ar === serviceItem,
+      (catalogItem) => catalogItem.name === serviceItem,
     );
-    setServiceItem(item.ar);
-    if (item.defaultPrice !== undefined) {
-      setServicePrice(String(item.defaultPrice));
-    } else if (previousItem?.defaultPrice !== undefined) {
-      setServicePrice("");
-    }
+    setServiceItem(item.name);
+    setServiceUnitPrice(String(item.default_price));
+    const quantity = previousItem ? Number(serviceQuantity) || 1 : 1;
+    setServiceQuantity(String(quantity));
+    setServicePrice(String(calculateServiceTotal(quantity, item.default_price)));
     setShowServiceSuggestions(false);
   };
   const procedureQuickOptions =
@@ -727,6 +784,8 @@ const handleSwap = (patientToSwap: Patient) => {
                     setServiceType(e.target.value);
                     setServiceItem("");
                     setServicePrice("");
+                    setServiceQuantity("1");
+                    setServiceUnitPrice("");
                     setShowServiceSuggestions(false);
                     setSelectedDoctorName("");
                     setProcedureDetails("");
@@ -735,6 +794,7 @@ const handleSwap = (patientToSwap: Patient) => {
                   className="w-full border border-gray-300 rounded-lg px-3 py-3 text-base mb-3"
                 >
                   <option value="طوارئ">{t("dashboard.emergency")}</option>
+                  <option value="خدمات">{t("dashboard.services")}</option>
                   <option value="معمل">{t("dashboard.lab")}</option>
                   <option value="مستلزمات">{t("dashboard.supplies")}</option>
                   <optgroup label={t("dashboard.clinicExams")}>
@@ -754,32 +814,37 @@ const handleSwap = (patientToSwap: Patient) => {
                       htmlFor="service-item"
                       className="block text-gray-700 font-semibold mb-1"
                     >
-                      {serviceType === "معمل"
-                        ? t("dashboard.labName")
-                        : t("dashboard.supplyName")}
+                      {serviceType === "خدمات"
+                        ? t("dashboard.serviceName")
+                        : serviceType === "معمل"
+                          ? t("dashboard.labName")
+                          : t("dashboard.supplyName")}
                     </label>
                     <input
                       id="service-item"
                       ref={serviceInputRef}
-                      value={
-                        language === "en"
-                          ? serviceCatalog.find((item) => item.ar === serviceItem)
-                              ?.en ?? serviceItem
-                          : serviceItem
-                      }
+                      value={serviceItem}
                       onChange={(e) => {
                         const nextValue = e.target.value;
                         const selectedItem = serviceCatalog.find(
-                          (item) => item.ar === nextValue || item.en === nextValue,
+                          (item) => item.name === nextValue,
                         );
                         const previousItem = serviceCatalog.find(
-                          (item) =>
-                            item.ar === serviceItem || item.en === serviceItem,
+                          (item) => item.name === serviceItem,
                         );
-                        setServiceItem(selectedItem?.ar ?? nextValue);
-                        if (selectedItem?.defaultPrice !== undefined) {
-                          setServicePrice(String(selectedItem.defaultPrice));
-                        } else if (previousItem?.defaultPrice !== undefined) {
+                        setServiceItem(nextValue);
+                        if (selectedItem) {
+                          setServiceUnitPrice(String(selectedItem.default_price));
+                          setServicePrice(
+                            String(
+                              calculateServiceTotal(
+                                Math.max(1, Number(serviceQuantity) || 1),
+                                selectedItem.default_price,
+                              ),
+                            ),
+                          );
+                        } else if (previousItem) {
+                          setServiceUnitPrice("");
                           setServicePrice("");
                         }
                         setHighlightedServiceIndex(0);
@@ -844,9 +909,11 @@ const handleSwap = (patientToSwap: Patient) => {
                       autoComplete="off"
                       className="w-full border border-gray-300 rounded-lg px-3 py-3 text-base"
                       placeholder={
-                        serviceType === "معمل"
-                          ? t("dashboard.labPlaceholder")
-                          : t("dashboard.supplyPlaceholder")
+                        serviceType === "خدمات"
+                          ? t("dashboard.servicePlaceholder")
+                          : serviceType === "معمل"
+                            ? t("dashboard.labPlaceholder")
+                            : t("dashboard.supplyPlaceholder")
                       }
                       required
                     />
@@ -875,10 +942,7 @@ const handleSwap = (patientToSwap: Patient) => {
                             }`}
                           >
                             <span className="block">
-                              {language === "en" ? item.en : item.ar}
-                            </span>
-                            <span className="block text-sm text-gray-500">
-                              {language === "en" ? item.ar : item.en}
+                              {item.name} — {item.default_price} {t("common.currency")}
                             </span>
                           </button>
                         ))
@@ -888,18 +952,23 @@ const handleSwap = (patientToSwap: Patient) => {
                         </p>
                       )}
                     </div>
+                    {serviceCatalogError && (
+                      <p role="alert" className="mt-2 text-sm text-red-700">
+                        {serviceCatalogError}
+                      </p>
+                    )}
                   </div>
                 )}
 
                 {/* طبيب الإحالة أو الطبيب المسؤول */}
                 {(serviceType.includes("كشف") ||
-                  ["طوارئ", "معمل", "مستلزمات"].includes(serviceType)) && (
+                  ["طوارئ", "خدمات", "معمل", "مستلزمات"].includes(serviceType)) && (
               <div className="mt-2">
                   <label
                     htmlFor="ordering-doctor"
                     className="block text-gray-700 font-semibold mb-1"
                   >
-                    {serviceType === "معمل" || serviceType === "مستلزمات"
+                    {["خدمات", "معمل", "مستلزمات"].includes(serviceType)
                       ? t("dashboard.referringDoctor")
                       : t("dashboard.doctorOptional")}
                   </label>
@@ -915,6 +984,7 @@ const handleSwap = (patientToSwap: Patient) => {
                           (doctor) => doctor.id === e.target.value,
                         );
                         const isCatalogService =
+                          serviceType === "خدمات" ||
                           serviceType === "معمل" ||
                           serviceType === "مستلزمات";
                         if (selectedDoc) {
@@ -931,24 +1001,41 @@ const handleSwap = (patientToSwap: Patient) => {
                       className="w-full border border-gray-300 rounded-lg p-2 bg-blue-50"
                     >
                       <option value="">{t("dashboard.noDoctor")}</option>
-                    {doctors
-  .filter((d) => {
-    if (["طوارئ", "معمل", "مستلزمات"].includes(serviceType)) return true;
-    // في الكشوفات، نقارن التخصص بعد إزالة المسافات الزائدة
-    return d.specialty.trim() === serviceType.replace("كشف ", "").trim();
-  })
-  .map((doc, idx) => (
-    // استخدمنا idx (رقم الترتيب) بدلاً من id كخطة بديلة
-    <option key={doc.id || idx} value={doc.id}>
-      {doc.name} ({doc.specialty}) - {doc.price} {t("common.currency")}
-    </option>
-  ))}
+                    {serviceType === "طوارئ" ? (
+                      <optgroup label={t("doctors.emergencySection")}>
+                        {doctors
+                          .filter((doctor) => doctor.is_emergency === true)
+                          .map((doctor) => (
+                            <option key={doctor.id} value={doctor.id}>
+                              {doctor.name} ({doctor.specialty}) - {doctor.price}{" "}
+                              {t("common.currency")}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ) : (
+                      doctors
+                        .filter((doctor) => {
+                          if (["خدمات", "معمل", "مستلزمات"].includes(serviceType)) {
+                            return true;
+                          }
+                          return (
+                            doctor.specialty.trim() ===
+                            serviceType.replace("كشف ", "").trim()
+                          );
+                        })
+                        .map((doctor) => (
+                          <option key={doctor.id} value={doctor.id}>
+                            {doctor.name} ({doctor.specialty}) - {doctor.price}{" "}
+                            {t("common.currency")}
+                          </option>
+                        ))
+                    )}
                     </select>
                   </div>
                 )}
               </div>
 
-              {["طوارئ", "معمل", "مستلزمات"].includes(serviceType) && (
+              {["طوارئ", "خدمات", "معمل", "مستلزمات"].includes(serviceType) && (
                 <div>
                   <label
                     htmlFor="procedure-details"
@@ -982,17 +1069,75 @@ const handleSwap = (patientToSwap: Patient) => {
                 </div>
               )}
 
-              {/* السعر */}
-              <div>
-                <label className="block text-gray-700 font-semibold mb-1">{t("dashboard.price")}</label>
-                <input
-                  type="number"
-                  value={servicePrice}
-                  onChange={(e) => setServicePrice(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg p-2"
-                  placeholder={t("dashboard.enterPrice")}
-                />
-              </div>
+              {serviceCatalog ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <label className="block">
+                    <span className="mb-1 block font-semibold">{t("dashboard.quantity")}</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      value={serviceQuantity}
+                      onChange={(event) => {
+                        const quantity = event.target.value;
+                        setServiceQuantity(quantity);
+                        const parsedQuantity = Number(quantity);
+                        const parsedPrice = Number(serviceUnitPrice);
+                        setServicePrice(
+                          Number.isInteger(parsedQuantity) &&
+                            parsedQuantity > 0 &&
+                            Number.isFinite(parsedPrice)
+                            ? String(calculateServiceTotal(parsedQuantity, parsedPrice))
+                            : "",
+                        );
+                      }}
+                      className="w-full rounded-lg border border-gray-300 p-2"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block font-semibold">{t("dashboard.unitPrice")}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      value={serviceUnitPrice}
+                      onChange={(event) => {
+                        const price = event.target.value;
+                        setServiceUnitPrice(price);
+                        const parsedPrice = Number(price);
+                        const parsedQuantity = Number(serviceQuantity);
+                        setServicePrice(
+                          Number.isFinite(parsedPrice) &&
+                            Number.isInteger(parsedQuantity) &&
+                            parsedQuantity > 0
+                            ? String(calculateServiceTotal(parsedQuantity, parsedPrice))
+                            : "",
+                        );
+                      }}
+                      className="w-full rounded-lg border border-gray-300 p-2"
+                    />
+                  </label>
+                  <div className="rounded-lg bg-green-50 p-2">
+                    <span className="mb-1 block font-semibold">{t("dashboard.totalPrice")}</span>
+                    <output className="block font-bold text-green-800">
+                      {servicePrice || "0"} {t("common.currency")}
+                    </output>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-gray-700 font-semibold mb-1">{t("dashboard.price")}</label>
+                  <input
+                    type="number"
+                    value={servicePrice}
+                    onChange={(e) => setServicePrice(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg p-2"
+                    placeholder={t("dashboard.enterPrice")}
+                  />
+                </div>
+              )}
               {/* وسيلة الدفع */}
 
               <div>
@@ -1074,6 +1219,11 @@ const handleSwap = (patientToSwap: Patient) => {
                         {p.procedureDetails && (
                           <div className="text-xs text-gray-500">
                             {t("dashboard.detailsLabel")} {p.procedureDetails}
+                          </div>
+                        )}
+                        {p.quantity && p.quantity > 1 && (
+                          <div className="text-xs text-gray-500">
+                            {t("dashboard.quantity")}: {p.quantity}
                           </div>
                         )}
                       </td>
@@ -1163,6 +1313,14 @@ const handleSwap = (patientToSwap: Patient) => {
                 <p style={{ margin: "3px 0" }}>
                   <strong>{t("dashboard.procedureDetails")}:</strong>{" "}
                   {printData.procedureDetails}
+                </p>
+              )}
+              {printData.quantity && printData.quantity > 1 && (
+                <p style={{ margin: "3px 0" }}>
+                  <strong>{t("dashboard.quantity")}:</strong> {printData.quantity}
+                  {printData.unitPrice !== undefined && (
+                    <> × {printData.unitPrice} {t("common.currency")}</>
+                  )}
                 </p>
               )}
               {/* ({printData.category}) */}

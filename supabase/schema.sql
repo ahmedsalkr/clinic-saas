@@ -167,6 +167,15 @@ create table if not exists public.clinic_records (
   )
 );
 
+create table if not exists public.clinic_services (
+  id uuid primary key default gen_random_uuid(),
+  clinic_id uuid not null references public.clinics (id) on delete cascade,
+  type text not null check (type in ('service', 'lab', 'supply')),
+  name text not null check (btrim(name) <> ''),
+  default_price numeric(12, 2) not null check (default_price >= 0),
+  unique (clinic_id, type, name)
+);
+
 alter table public.clinic_records
   add column if not exists clinic_id uuid references public.clinics (id) on delete cascade;
 
@@ -319,6 +328,7 @@ grant execute on function public.current_user_can_use_clinic() to authenticated;
 grant execute on function public.get_workspace_context() to authenticated;
 
 alter table public.clinics enable row level security;
+alter table public.clinic_services enable row level security;
 alter table public.profiles enable row level security;
 alter table public.subscriptions enable row level security;
 alter table public.clinic_records enable row level security;
@@ -361,6 +371,42 @@ create policy "Clinic members can read records"
     and public.current_user_can_use_clinic()
   );
 
+drop policy if exists "Clinic members can read clinic services" on public.clinic_services;
+create policy "Clinic members can read clinic services"
+  on public.clinic_services for select to authenticated
+  using (
+    clinic_id = public.current_user_clinic_id()
+    and public.current_user_can_use_clinic()
+  );
+
+drop policy if exists "Clinic admins can insert clinic services" on public.clinic_services;
+create policy "Clinic admins can insert clinic services"
+  on public.clinic_services for insert to authenticated
+  with check (
+    clinic_id = public.current_user_clinic_id()
+    and public.current_user_role() = 'admin'
+  );
+
+drop policy if exists "Clinic admins can update clinic services" on public.clinic_services;
+create policy "Clinic admins can update clinic services"
+  on public.clinic_services for update to authenticated
+  using (
+    clinic_id = public.current_user_clinic_id()
+    and public.current_user_role() = 'admin'
+  )
+  with check (
+    clinic_id = public.current_user_clinic_id()
+    and public.current_user_role() = 'admin'
+  );
+
+drop policy if exists "Clinic admins can delete clinic services" on public.clinic_services;
+create policy "Clinic admins can delete clinic services"
+  on public.clinic_services for delete to authenticated
+  using (
+    clinic_id = public.current_user_clinic_id()
+    and public.current_user_role() = 'admin'
+  );
+
 drop policy if exists "Subscribed clinic members can insert records" on public.clinic_records;
 drop policy if exists "Clinic members can insert records" on public.clinic_records;
 create policy "Clinic members can insert records"
@@ -384,9 +430,10 @@ create policy "Clinic members can update records"
   );
 
 revoke all on public.profiles, public.clinics, public.subscriptions,
-  public.clinic_records from anon, authenticated;
+  public.clinic_records, public.clinic_services from anon, authenticated;
 grant select on public.profiles, public.clinics, public.subscriptions to authenticated;
 grant select on public.clinic_records to authenticated;
+grant select, insert, update, delete on public.clinic_services to authenticated;
 
 do $$
 begin

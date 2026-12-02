@@ -9,7 +9,16 @@ import {
 } from "@/lib/auth";
 import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
-import { getSupabaseClient } from "@/lib/supabase";
+import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import {
+  cacheClinicServices,
+  fetchClinicServices,
+  isClinicServiceType,
+  parseClinicServices,
+  readCachedClinicServices,
+  type ClinicService,
+  type ClinicServiceType,
+} from "@/lib/clinic-services";
 import {
   useLanguage,
   useTranslations,
@@ -47,6 +56,13 @@ export default function ClinicSettingsPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [serviceClinicId, setServiceClinicId] = useState("");
+  const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
+  const [serviceType, setServiceType] = useState<ClinicServiceType>("service");
+  const [serviceName, setServiceName] = useState("");
+  const [servicePrice, setServicePrice] = useState("");
+  const [isSavingServices, setIsSavingServices] = useState(false);
+  const [serviceError, setServiceError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -59,6 +75,30 @@ export default function ClinicSettingsPage() {
           return;
         }
         cacheProfile(profile);
+        setServiceClinicId(profile.clinicId);
+        let cachedServices: ClinicService[] = [];
+        try {
+          cachedServices = readCachedClinicServices(profile.clinicId);
+          setClinicServices(cachedServices);
+        } catch (error) {
+          console.error("Unable to read the cached clinic service catalog.", error);
+          setServiceError(t("settings.servicePricesLoadError"));
+        }
+        if (isSupabaseConfigured()) {
+          void fetchClinicServices(profile.clinicId)
+            .then((services) => {
+              if (active) {
+                setClinicServices(services);
+                setServiceError("");
+              }
+            })
+            .catch((error: unknown) => {
+              console.error("Unable to load clinic service prices.", error);
+              if (active && cachedServices.length === 0) {
+                setServiceError(t("settings.servicePricesLoadError"));
+              }
+            });
+        }
         const { data, error: sessionError } =
           await getSupabaseClient().auth.getSession();
         if (sessionError) throw sessionError;
@@ -141,6 +181,110 @@ export default function ClinicSettingsPage() {
       );
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const addClinicService = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const name = serviceName.trim();
+    const defaultPrice = Number(servicePrice);
+    if (!name || !Number.isFinite(defaultPrice) || defaultPrice < 0) {
+      setServiceError(t("settings.servicePriceInvalid"));
+      return;
+    }
+
+    setServiceError("");
+    setIsSavingServices(true);
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("clinic_services")
+        .insert({
+          clinic_id: serviceClinicId,
+          type: serviceType,
+          name,
+          default_price: defaultPrice,
+        })
+        .select("id, clinic_id, type, name, default_price")
+        .single();
+      if (error) throw error;
+
+      const insertedService = parseClinicServices([data], serviceClinicId)[0];
+      if (!insertedService) throw new Error(t("settings.servicePriceSaveError"));
+      const updatedServices = [...clinicServices, insertedService].sort(
+        (a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name),
+      );
+      setClinicServices(updatedServices);
+      cacheClinicServices(serviceClinicId, updatedServices);
+      setServiceName("");
+      setServicePrice("");
+    } catch (error) {
+      console.error("Unable to add a clinic service price.", error);
+      setServiceError(
+        error instanceof Error ? error.message : t("settings.servicePriceSaveError"),
+      );
+    } finally {
+      setIsSavingServices(false);
+    }
+  };
+
+  const updateClinicService = async (service: ClinicService) => {
+    const name = service.name.trim();
+    if (!name || !Number.isFinite(service.default_price) || service.default_price < 0) {
+      setServiceError(t("settings.servicePriceInvalid"));
+      return;
+    }
+
+    setServiceError("");
+    setIsSavingServices(true);
+    try {
+      const { error } = await getSupabaseClient()
+        .from("clinic_services")
+        .update({
+          type: service.type,
+          name,
+          default_price: service.default_price,
+        })
+        .eq("id", service.id)
+        .eq("clinic_id", serviceClinicId);
+      if (error) throw error;
+
+      const updatedServices = clinicServices
+        .map((item) => (item.id === service.id ? { ...service, name } : item))
+        .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+      setClinicServices(updatedServices);
+      cacheClinicServices(serviceClinicId, updatedServices);
+    } catch (error) {
+      console.error("Unable to update a clinic service price.", error);
+      setServiceError(
+        error instanceof Error ? error.message : t("settings.servicePriceSaveError"),
+      );
+    } finally {
+      setIsSavingServices(false);
+    }
+  };
+
+  const deleteClinicService = async (service: ClinicService) => {
+    if (!window.confirm(t("settings.servicePriceDeleteConfirm"))) return;
+    setServiceError("");
+    setIsSavingServices(true);
+    try {
+      const { error } = await getSupabaseClient()
+        .from("clinic_services")
+        .delete()
+        .eq("id", service.id)
+        .eq("clinic_id", serviceClinicId);
+      if (error) throw error;
+
+      const updatedServices = clinicServices.filter((item) => item.id !== service.id);
+      setClinicServices(updatedServices);
+      cacheClinicServices(serviceClinicId, updatedServices);
+    } catch (error) {
+      console.error("Unable to delete a clinic service price.", error);
+      setServiceError(
+        error instanceof Error ? error.message : t("settings.servicePriceSaveError"),
+      );
+    } finally {
+      setIsSavingServices(false);
     }
   };
 
@@ -233,6 +377,168 @@ export default function ClinicSettingsPage() {
             {isSaving ? t("settings.saving") : t("settings.save")}
           </button>
         </form>
+
+        <section className="space-y-4 rounded-xl bg-white p-6 shadow">
+          <div>
+            <h2 className="text-xl font-bold">{t("settings.servicePricesTitle")}</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              {t("settings.servicePricesDescription")}
+            </p>
+          </div>
+          {serviceError && (
+            <p role="alert" className="rounded-lg bg-red-100 p-3 text-red-700">
+              {serviceError}
+            </p>
+          )}
+          <form
+            onSubmit={addClinicService}
+            className="grid grid-cols-1 gap-3 sm:grid-cols-4"
+          >
+            <label>
+              <span className="mb-1 block font-semibold">{t("settings.servicePriceType")}</span>
+              <select
+                value={serviceType}
+                onChange={(event) => {
+                  if (isClinicServiceType(event.target.value)) {
+                    setServiceType(event.target.value);
+                  }
+                }}
+                className="w-full rounded-lg border p-2"
+              >
+                <option value="service">{t("dashboard.services")}</option>
+                <option value="lab">{t("dashboard.lab")}</option>
+                <option value="supply">{t("dashboard.supplies")}</option>
+              </select>
+            </label>
+            <label className="sm:col-span-2">
+              <span className="mb-1 block font-semibold">{t("settings.serviceName")}</span>
+              <input
+                required
+                maxLength={120}
+                value={serviceName}
+                onChange={(event) => setServiceName(event.target.value)}
+                className="w-full rounded-lg border p-2"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block font-semibold">{t("settings.serviceUnitPrice")}</span>
+              <input
+                required
+                type="number"
+                min="0"
+                step="0.01"
+                value={servicePrice}
+                onChange={(event) => setServicePrice(event.target.value)}
+                className="w-full rounded-lg border p-2"
+              />
+            </label>
+            <button
+              disabled={isSavingServices}
+              className="rounded-lg bg-blue-700 px-4 py-2 font-bold text-white disabled:opacity-50 sm:col-span-4"
+            >
+              {t("settings.addServicePrice")}
+            </button>
+          </form>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-start">
+              <thead>
+                <tr className="bg-gray-100">
+                  <th className="p-2">{t("settings.servicePriceType")}</th>
+                  <th className="p-2">{t("settings.serviceName")}</th>
+                  <th className="p-2">{t("settings.serviceUnitPrice")}</th>
+                  <th className="p-2">{t("doctors.actionsColumn")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {clinicServices.map((service) => (
+                  <tr key={service.id} className="border-t">
+                    <td className="p-2">
+                      <select
+                        aria-label={t("settings.servicePriceType")}
+                        value={service.type}
+                        onChange={(event) => {
+                          if (!isClinicServiceType(event.target.value)) return;
+                          const type = event.target.value;
+                          setClinicServices((items) =>
+                            items.map((item) =>
+                              item.id === service.id ? { ...item, type } : item,
+                            ),
+                          );
+                        }}
+                        className="w-full rounded border p-2"
+                      >
+                        <option value="service">{t("dashboard.services")}</option>
+                        <option value="lab">{t("dashboard.lab")}</option>
+                        <option value="supply">{t("dashboard.supplies")}</option>
+                      </select>
+                    </td>
+                    <td className="p-2">
+                      <input
+                        aria-label={t("settings.serviceName")}
+                        maxLength={120}
+                        value={service.name}
+                        onChange={(event) => {
+                          const name = event.target.value;
+                          setClinicServices((items) =>
+                            items.map((item) =>
+                              item.id === service.id ? { ...item, name } : item,
+                            ),
+                          );
+                        }}
+                        className="w-full rounded border p-2"
+                      />
+                    </td>
+                    <td className="p-2">
+                      <input
+                        aria-label={t("settings.serviceUnitPrice")}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={service.default_price}
+                        onChange={(event) => {
+                          const default_price = Number(event.target.value);
+                          setClinicServices((items) =>
+                            items.map((item) =>
+                              item.id === service.id
+                                ? { ...item, default_price }
+                                : item,
+                            ),
+                          );
+                        }}
+                        className="w-full rounded border p-2"
+                      />
+                    </td>
+                    <td className="flex gap-2 p-2">
+                      <button
+                        type="button"
+                        disabled={isSavingServices}
+                        onClick={() => void updateClinicService(service)}
+                        className="rounded bg-green-700 px-3 py-2 text-white disabled:opacity-50"
+                      >
+                        {t("settings.saveServicePrice")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingServices}
+                        onClick={() => void deleteClinicService(service)}
+                        className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-50"
+                      >
+                        {t("settings.deleteServicePrice")}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {clinicServices.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-4 text-center text-gray-500">
+                      {t("settings.noServicePrices")}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </main>
   );

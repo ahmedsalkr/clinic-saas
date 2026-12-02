@@ -22,6 +22,7 @@ interface Doctor {
   phone: string;
   price: number;
   room: string;
+  is_emergency?: boolean;
 }
 
 const specialtyTranslationKeys: Record<string, TranslationKey> = {
@@ -68,6 +69,7 @@ export default function DoctorsPage() {
   const [specialty, setSpecialty] = useState("باطنة عامة");
   const [phone, setPhone] = useState("");
   const [price, setPrice] = useState("");
+  const [isEmergency, setIsEmergency] = useState(false);
 
   // تحميل قائمة الأطباء عند فتح الصفحة
   useEffect(() => {
@@ -112,6 +114,7 @@ export default function DoctorsPage() {
       phone,
       price: Number(price),
       room,
+      is_emergency: isEmergency,
     };
 
     const updated = [...doctors, newDoctor];
@@ -123,6 +126,7 @@ export default function DoctorsPage() {
     setPhone("");
     setPrice("");
     setRoom("");
+    setIsEmergency(false);
   };
 
   const deleteDoctor = (id: string) => {
@@ -265,6 +269,15 @@ export default function DoctorsPage() {
                   placeholder={t("doctors.roomPlaceholder")}
                 />
               </div>
+              <label className="flex items-center gap-2 font-semibold text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={isEmergency}
+                  onChange={(event) => setIsEmergency(event.target.checked)}
+                  className="h-4 w-4"
+                />
+                {t("doctors.emergencyDoctor")}
+              </label>
               <button
                 type="submit"
                 className="w-full bg-blue-600 text-white font-bold py-2 rounded-lg"
@@ -285,6 +298,7 @@ export default function DoctorsPage() {
                     <th className="p-3 border-b">{t("doctors.specialtyColumn")}</th>
                     <th className="p-3 border-b">{t("doctors.roomColumn")}</th>
                     <th className="p-3 border-b">{t("doctors.priceColumn")}</th>
+                    <th className="p-3 border-b">{t("doctors.emergencyColumn")}</th>
                     <th className="p-3 border-b">{t("doctors.actionsColumn")}</th>
                   </tr>
                 </thead>
@@ -302,6 +316,9 @@ export default function DoctorsPage() {
                         {doc.price} ج.م
                       </td>
                       <td className="p-3">
+                        {doc.is_emergency ? t("doctors.emergencyYes") : t("doctors.emergencyNo")}
+                      </td>
+                      <td className="p-3">
                         <button
                           onClick={() => deleteDoctor(doc.id)}
                           className="text-red-500 hover:underline"
@@ -313,7 +330,7 @@ export default function DoctorsPage() {
                   ))}
                   {doctors.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="text-center p-4 text-gray-500">
+                      <td colSpan={6} className="text-center p-4 text-gray-500">
                         {t("doctors.noDoctors")}
                       </td>
                     </tr>
