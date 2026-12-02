@@ -7,11 +7,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
+function getAdminClient() {
+  try {
+    return { supabase: getSupabaseAdminClient() };
+  } catch {
+    return {
+      response: Response.json(
+        { error: "إعدادات Supabase غير مكتملة." },
+        { status: 503 },
+      ),
+    };
+  }
+}
+
 export async function GET(request: Request) {
   const authorization = await authorizeSaaSOwner(request);
   if ("response" in authorization) return authorization.response;
 
-  const supabase = getSupabaseAdminClient();
+  const client = getAdminClient();
+  if ("response" in client) return client.response;
+  const { supabase } = client;
   const [clinicsResult, ownersResult, subscriptionsResult] = await Promise.all([
     supabase
       .from("clinics")
@@ -114,7 +129,9 @@ export async function PATCH(request: Request) {
   }
 
   const status = periodEnd.getTime() > now.getTime() ? "active" : "expired";
-  const supabase = getSupabaseAdminClient();
+  const client = getAdminClient();
+  if ("response" in client) return client.response;
+  const { supabase } = client;
   const { data: subscription, error: lookupError } = await supabase
     .from("subscriptions")
     .select("id")

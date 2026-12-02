@@ -3,7 +3,6 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
-import { getSupabaseClient } from "@/lib/supabase";
 
 interface ClinicSubscription {
   id: string;
@@ -43,15 +42,9 @@ export default function SuperAdminPage() {
     setErrorMessage("");
     setIsLoading(true);
     try {
-      const { data, error } = await getSupabaseClient().auth.getSession();
-      if (error) throw error;
-      const token = data.session?.access_token;
-      if (!token) throw new Error(t("superAdmin.loginRequired"));
-
       const response = await fetch("/api/super-admin/clinics", {
         headers: {
-          Authorization: `Bearer ${token}`,
-          "x-saas-owner-key": ownerKey,
+          Authorization: `Bearer ${ownerKey}`,
         },
       });
       const result = (await response.json()) as ClinicsResponse;
@@ -77,16 +70,10 @@ export default function SuperAdminPage() {
     setNotice("");
     setSavingClinicId(clinicId);
     try {
-      const { data, error } = await getSupabaseClient().auth.getSession();
-      if (error) throw error;
-      const token = data.session?.access_token;
-      if (!token) throw new Error(t("superAdmin.loginRequired"));
-
       const response = await fetch("/api/super-admin/clinics", {
         method: "PATCH",
         headers: {
-          Authorization: `Bearer ${token}`,
-          "x-saas-owner-key": authorizedKey,
+          Authorization: `Bearer ${authorizedKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ clinicId, currentPeriodEnd }),
@@ -163,7 +150,9 @@ export default function SuperAdminPage() {
             <input
               type="password"
               required
-              autoComplete="current-password"
+              minLength={32}
+              autoComplete="off"
+              spellCheck={false}
               value={accessKey}
               onChange={(event) => setAccessKey(event.target.value)}
               className="w-full rounded-lg border p-2"
