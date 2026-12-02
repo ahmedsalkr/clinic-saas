@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 import { getSupabaseClient } from "@/lib/supabase";
+import SupportContact from "@/components/SupportContact";
 
 export default function SubscriptionExpiredPage() {
   const router = useRouter();
@@ -43,6 +44,7 @@ export default function SubscriptionExpiredPage() {
         <p className="leading-8 text-gray-700">
           {t("subscriptionExpired.description")}
         </p>
+        <SupportContact />
         {errorMessage && (
           <p role="alert" className="rounded-lg bg-red-100 p-3 text-red-800">
             {errorMessage}

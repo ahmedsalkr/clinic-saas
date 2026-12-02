@@ -21,6 +21,7 @@ import { useNavigationLoading } from "@/lib/navigation-context";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { isSubscriptionUsable } from "@/lib/subscription";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
+import SupportContact from "@/components/SupportContact";
 
 interface LoginResponse {
   error?: string;
@@ -68,6 +69,8 @@ export default function LoginPage() {
   const [usernameOrEmail, setUsernameOrEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [isSubscriptionExpiredError, setIsSubscriptionExpiredError] =
+    useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isForgotCodeOpen, setIsForgotCodeOpen] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState("");
@@ -106,6 +109,7 @@ export default function LoginPage() {
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
+    setIsSubscriptionExpiredError(false);
 
     if (!isSupabaseConfigured()) {
       setError(t("login.incompleteSettings"));
@@ -128,6 +132,7 @@ export default function LoginPage() {
       const result = (await response.json()) as LoginResponse;
       if (!response.ok || !result.accessToken || !result.refreshToken) {
         if (result.code === "subscription_expired") {
+          setIsSubscriptionExpiredError(true);
           throw new Error(t("login.subscriptionExpired"));
         }
         throw new Error(result.error || t("login.invalidCredentials"));
@@ -178,6 +183,7 @@ export default function LoginPage() {
       )
     ) {
       setError(t("login.subscriptionExpired"));
+      setIsSubscriptionExpiredError(true);
       return;
     }
     navigate("/");
@@ -283,9 +289,16 @@ export default function LoginPage() {
           {t("login.continueOffline")}
         </button>
         {error && (
-          <p role="alert" className="mt-4 text-sm text-red-700">
-            {error}
-          </p>
+          <>
+            <p role="alert" className="mt-4 text-sm text-red-700">
+              {error}
+            </p>
+            {isSubscriptionExpiredError && (
+              <div className="mt-3 text-center">
+                <SupportContact />
+              </div>
+            )}
+          </>
         )}
         <p className="mt-5 text-center text-sm text-gray-600">
           {t("login.createClinicPrompt")}{" "}
