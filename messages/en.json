@@ -40,6 +40,7 @@
   "login.onlineRequired": "Connect to the internet to sign in, or use offline sign-in on this device.",
   "login.invalidCredentials": "The clinic code or sign-in details are incorrect.",
   "login.profileLoadError": "Unable to load clinic details. Check the database configuration.",
+  "login.subscriptionExpired": "The clinic subscription has expired or is inactive. Contact the platform administrator to renew it.",
   "login.useOnlineLogin": "Use the regular sign-in while connected to the internet.",
   "login.signInOnce": "Sign in online on this device once before using offline access.",
   "login.recoveryError": "Unable to complete the request. Please try again.",
@@ -354,5 +355,10 @@
   "superAdmin.unlock": "Unlock",
   "superAdmin.loadError": "Unable to load subscription data.",
   "superAdmin.saveError": "Unable to update the subscription.",
-  "superAdmin.saved": "Subscription updated."
+  "superAdmin.saved": "Subscription updated.",
+  "subscriptionExpired.title": "Clinic subscription expired",
+  "subscriptionExpired.description": "This clinic cannot use the system because its subscription has expired or is inactive. Contact the platform administrator to renew it.",
+  "subscriptionExpired.signOut": "Sign out",
+  "subscriptionExpired.signingOut": "Signing out...",
+  "subscriptionExpired.signOutError": "Unable to sign out."
 }

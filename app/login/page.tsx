@@ -19,10 +19,12 @@ import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useNavigationLoading } from "@/lib/navigation-context";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import { isSubscriptionUsable } from "@/lib/subscription";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 
 interface LoginResponse {
   error?: string;
+  code?: string;
   accessToken?: string;
   refreshToken?: string;
 }
@@ -80,6 +82,15 @@ export default function LoginPage() {
     getCurrentProfile()
       .then((profile) => {
         if (active && profile) {
+          if (
+            !isSubscriptionUsable(
+              profile.subscriptionStatus,
+              profile.subscriptionPeriodEnd,
+            )
+          ) {
+            router.replace("/subscription-expired");
+            return;
+          }
           navigateTo("/", () => router.replace("/"));
         }
       })
@@ -116,6 +127,9 @@ export default function LoginPage() {
       });
       const result = (await response.json()) as LoginResponse;
       if (!response.ok || !result.accessToken || !result.refreshToken) {
+        if (result.code === "subscription_expired") {
+          throw new Error(t("login.subscriptionExpired"));
+        }
         throw new Error(result.error || t("login.invalidCredentials"));
       }
       const supabase = getSupabaseClient();
@@ -155,6 +169,15 @@ export default function LoginPage() {
     }
     if (!profile) {
       setError(t("login.signInOnce"));
+      return;
+    }
+    if (
+      !isSubscriptionUsable(
+        profile.subscriptionStatus,
+        profile.subscriptionPeriodEnd,
+      )
+    ) {
+      setError(t("login.subscriptionExpired"));
       return;
     }
     navigate("/");

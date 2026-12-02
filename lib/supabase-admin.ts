@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { isSubscriptionUsable } from "@/lib/subscription";
 
 let adminClient: SupabaseClient | null = null;
 
@@ -124,6 +125,34 @@ export async function authorizeWorkspace(
   if (options.adminOnly && profile.role !== "admin") {
     return {
       response: Response.json({ error: "هذه العملية للمدير فقط." }, { status: 403 }),
+    };
+  }
+
+  const { data: subscription, error: subscriptionError } = await supabase
+    .from("subscriptions")
+    .select("status, current_period_end")
+    .eq("clinic_id", profile.clinic_id)
+    .maybeSingle();
+  if (subscriptionError) {
+    return {
+      response: Response.json(
+        { error: "تعذر التحقق من اشتراك المركز." },
+        { status: 500 },
+      ),
+    };
+  }
+  if (
+    !subscription ||
+    !isSubscriptionUsable(
+      subscription.status,
+      subscription.current_period_end,
+    )
+  ) {
+    return {
+      response: Response.json(
+        { error: "اشتراك المركز منتهي أو غير نشط." },
+        { status: 403 },
+      ),
     };
   }
 

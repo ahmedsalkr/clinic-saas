@@ -40,6 +40,7 @@
   "login.onlineRequired": "اتصل بالإنترنت لتسجيل الدخول، أو استخدم الدخول دون اتصال على هذا الجهاز.",
   "login.invalidCredentials": "رمز المركز أو بيانات الدخول غير صحيحة.",
   "login.profileLoadError": "تعذر تحميل بيانات المركز. تحقق من إعداد قاعدة البيانات.",
+  "login.subscriptionExpired": "اشتراك المركز منتهي أو غير نشط. يرجى التواصل مع إدارة المنصة لتجديده.",
   "login.useOnlineLogin": "استخدم تسجيل الدخول المعتاد أثناء الاتصال بالإنترنت.",
   "login.signInOnce": "سجّل الدخول عبر الإنترنت مرة واحدة على هذا الجهاز أولًا.",
   "login.recoveryError": "تعذر إكمال الطلب. حاول مرة أخرى.",
@@ -354,5 +355,10 @@
   "superAdmin.unlock": "دخول",
   "superAdmin.loadError": "تعذر تحميل بيانات الاشتراكات.",
   "superAdmin.saveError": "تعذر تحديث الاشتراك.",
-  "superAdmin.saved": "تم تحديث الاشتراك."
+  "superAdmin.saved": "تم تحديث الاشتراك.",
+  "subscriptionExpired.title": "اشتراك المركز منتهي",
+  "subscriptionExpired.description": "لا يمكن استخدام النظام لأن اشتراك هذا المركز منتهي أو غير نشط. يرجى التواصل مع إدارة المنصة لتجديد الاشتراك.",
+  "subscriptionExpired.signOut": "تسجيل الخروج",
+  "subscriptionExpired.signingOut": "جارٍ تسجيل الخروج...",
+  "subscriptionExpired.signOutError": "تعذر تسجيل الخروج."
 }

@@ -286,8 +286,11 @@ as $$
   select auth.uid() is not null and exists (
     select 1
     from public.profiles p
+    join public.subscriptions s on s.clinic_id = p.clinic_id
     where p.id = auth.uid()
       and p.is_active = true
+      and s.status in ('active', 'trialing')
+      and (s.current_period_end is null or s.current_period_end > now())
   );
 $$;
 
@@ -311,9 +314,9 @@ set search_path = public
 as $$
   select c.id, c.code, c.name, c.phone, c.address, c.logo_url,
          case
-           when s.status = 'active'
+           when s.status in ('active', 'trialing')
              and (s.current_period_end is null or s.current_period_end > now())
-           then 'active'::text
+           then s.status
            else 'expired'::text
          end,
          coalesce(s.plan_type, 'monthly'),
@@ -352,13 +355,24 @@ create policy "Clinic members can read profiles"
 drop policy if exists "Clinic members can read clinic" on public.clinics;
 create policy "Clinic members can read clinic"
   on public.clinics for select to authenticated
-  using (id = public.current_user_clinic_id());
+  using (
+    id = public.current_user_clinic_id()
+    and public.current_user_can_use_clinic()
+  );
 
 drop policy if exists "Clinic admins can update clinic" on public.clinics;
 create policy "Clinic admins can update clinic"
   on public.clinics for update to authenticated
-  using (id = public.current_user_clinic_id() and public.current_user_role() = 'admin')
-  with check (id = public.current_user_clinic_id() and public.current_user_role() = 'admin');
+  using (
+    id = public.current_user_clinic_id()
+    and public.current_user_role() = 'admin'
+    and public.current_user_can_use_clinic()
+  )
+  with check (
+    id = public.current_user_clinic_id()
+    and public.current_user_role() = 'admin'
+    and public.current_user_can_use_clinic()
+  );
 
 drop policy if exists "Clinic members can read subscription" on public.subscriptions;
 create policy "Clinic members can read subscription"
@@ -394,6 +408,7 @@ create policy "Clinic admins can insert clinic services"
   with check (
     clinic_id = public.current_user_clinic_id()
     and public.current_user_role() = 'admin'
+    and public.current_user_can_use_clinic()
   );
 
 drop policy if exists "Clinic admins can update clinic services" on public.clinic_services;
@@ -402,10 +417,12 @@ create policy "Clinic admins can update clinic services"
   using (
     clinic_id = public.current_user_clinic_id()
     and public.current_user_role() = 'admin'
+    and public.current_user_can_use_clinic()
   )
   with check (
     clinic_id = public.current_user_clinic_id()
     and public.current_user_role() = 'admin'
+    and public.current_user_can_use_clinic()
   );
 
 drop policy if exists "Clinic admins can delete clinic services" on public.clinic_services;
@@ -414,6 +431,7 @@ create policy "Clinic admins can delete clinic services"
   using (
     clinic_id = public.current_user_clinic_id()
     and public.current_user_role() = 'admin'
+    and public.current_user_can_use_clinic()
   );
 
 drop policy if exists "Subscribed clinic members can insert records" on public.clinic_records;

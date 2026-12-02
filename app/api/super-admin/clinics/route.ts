@@ -2,6 +2,7 @@ import {
   authorizeSaaSOwner,
   getSupabaseAdminClient,
 } from "@/lib/supabase-admin";
+import { isSubscriptionUsable } from "@/lib/subscription";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -72,8 +73,8 @@ export async function GET(request: Request) {
       const subscription = subscriptions.get(clinic.id);
       const periodEnd = subscription?.current_period_end ?? null;
       const isActive =
-        subscription?.status === "active" &&
-        (!periodEnd || new Date(periodEnd).getTime() > now);
+        subscription !== undefined &&
+        isSubscriptionUsable(subscription.status, periodEnd, now);
 
       return {
         id: clinic.id,

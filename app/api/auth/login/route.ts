@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
+import { isSubscriptionUsable } from "@/lib/subscription";
 
 const invalidCredentials = "رمز المركز أو بيانات الدخول غير صحيحة.";
 
@@ -121,6 +122,33 @@ export async function POST(request: Request) {
   });
   if (error || !data.session) {
     return jsonResponse({ error: invalidCredentials }, 401);
+  }
+
+  const { data: subscription, error: subscriptionError } = await admin
+    .from("subscriptions")
+    .select("status, current_period_end")
+    .eq("clinic_id", clinic.id)
+    .maybeSingle();
+  if (subscriptionError) {
+    console.error("Subscription lookup failed during login.", {
+      code: subscriptionError.code,
+    });
+    return jsonResponse({ error: "تعذر التحقق من اشتراك المركز." }, 500);
+  }
+  if (
+    !subscription ||
+    !isSubscriptionUsable(
+      subscription.status,
+      subscription.current_period_end,
+    )
+  ) {
+    return jsonResponse(
+      {
+        error: "اشتراك المركز منتهي أو غير نشط.",
+        code: "subscription_expired",
+      },
+      403,
+    );
   }
 
   return jsonResponse({
