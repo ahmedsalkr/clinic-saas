@@ -27,6 +27,10 @@ function escapeHtml(value: string) {
   });
 }
 
+function getSenderAddress() {
+  return process.env.RESEND_FROM_EMAIL?.trim() || "onboarding@resend.dev";
+}
+
 export async function sendClinicCodeEmail(
   to: string,
   clinicName: string,
@@ -40,7 +44,7 @@ export async function sendClinicCodeEmail(
   const safeClinicCode = escapeHtml(clinicCode);
 
   const { error } = await getResendClient().emails.send({
-    from: "onboarding@resend.dev",
+    from: getSenderAddress(),
     to,
     subject: `رمز الدخول إلى ${clinicName}`,
     html: `
@@ -64,5 +68,31 @@ export async function sendClinicCodeEmail(
 
   if (error) {
     throw new Error(`تعذر إرسال البريد الإلكتروني: ${error.message}`);
+  }
+}
+
+export async function sendNewClinicNotification(clinicName: string) {
+  const adminEmail = process.env.SAAS_OWNER_EMAIL?.trim();
+  if (!adminEmail) {
+    throw new Error("إعدادات بريد مدير المنصة غير مكتملة.");
+  }
+
+  const safeClinicName = escapeHtml(clinicName);
+  const { error } = await getResendClient().emails.send({
+    from: getSenderAddress(),
+    to: adminEmail,
+    subject: `مركز جديد تم تسجيله: ${clinicName}`,
+    html: `
+      <!doctype html>
+      <html lang="ar" dir="rtl">
+        <body style="font-family:Arial,Tahoma,sans-serif;direction:rtl;text-align:right">
+          <p>مركز جديد تم تسجيله: <strong>${safeClinicName}</strong></p>
+        </body>
+      </html>
+    `,
+  });
+
+  if (error) {
+    throw new Error(`تعذر إرسال إشعار التسجيل: ${error.message}`);
   }
 }

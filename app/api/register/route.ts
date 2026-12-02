@@ -1,5 +1,8 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { sendClinicCodeEmail } from "@/lib/email";
+import {
+  sendClinicCodeEmail,
+  sendNewClinicNotification,
+} from "@/lib/email";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
 interface EmployeeInput {
@@ -269,16 +272,39 @@ export async function POST(request: Request) {
       if (profileError) throw new Error(`تعذر تفعيل حساب الموظف: ${profileError.message}`);
     }
 
-    await sendClinicCodeEmail(
-      ownerEmail.trim().toLowerCase(),
-      clinicName.trim(),
-      clinicCode,
-    );
+    const [clinicEmailResult, adminNotificationResult] = await Promise.allSettled([
+      sendClinicCodeEmail(
+        ownerEmail.trim().toLowerCase(),
+        clinicName.trim(),
+        clinicCode,
+      ),
+      sendNewClinicNotification(clinicName.trim()),
+    ]);
+    const clinicEmailSent = clinicEmailResult.status === "fulfilled";
+    if (!clinicEmailSent) {
+      console.error("Clinic registration succeeded, but its email was not sent.", {
+        errorName:
+          clinicEmailResult.reason instanceof Error
+            ? clinicEmailResult.reason.name
+            : "UnknownError",
+      });
+    }
+    if (adminNotificationResult.status === "rejected") {
+      console.error("Clinic registration succeeded, but owner notification failed.", {
+        errorName:
+          adminNotificationResult.reason instanceof Error
+            ? adminNotificationResult.reason.name
+            : "UnknownError",
+      });
+    }
 
     return Response.json(
       {
         ok: true,
-        message: "تم إنشاء المركز وإرسال رمز الدخول إلى بريد المالك الإلكتروني.",
+        message: clinicEmailSent
+          ? "تم إنشاء المركز وإرسال رمز الدخول إلى بريد المالك الإلكتروني."
+          : "تم التسجيل بنجاح، لكن تعذر إرسال البريد الإلكتروني. يرجى التواصل مع الدعم",
+        clinicEmailSent,
         clinicCode,
         ownerUsername: ownerUsername.trim().toLowerCase(),
         employeeCount: employeeList.length,

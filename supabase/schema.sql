@@ -310,9 +310,18 @@ security definer
 set search_path = public
 as $$
   select c.id, c.code, c.name, c.phone, c.address, c.logo_url,
-         'active'::text, 'monthly'::text, 101, null::timestamptz
+         case
+           when s.status = 'active'
+             and (s.current_period_end is null or s.current_period_end > now())
+           then 'active'::text
+           else 'expired'::text
+         end,
+         coalesce(s.plan_type, 'monthly'),
+         coalesce(s.seat_count, 1),
+         s.current_period_end
   from public.profiles p
   join public.clinics c on c.id = p.clinic_id
+  left join public.subscriptions s on s.clinic_id = c.id
   where p.id = auth.uid()
     and p.is_active = true
   limit 1;

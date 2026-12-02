@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 let adminClient: SupabaseClient | null = null;
@@ -28,6 +29,80 @@ export interface AuthenticatedWorkspace {
 export type WorkspaceAuthorization =
   | { workspace: AuthenticatedWorkspace }
   | { response: Response };
+
+export type SaaSOwnerAuthorization =
+  | { userId: string }
+  | { response: Response };
+
+export async function authorizeSaaSOwner(
+  request: Request,
+): Promise<SaaSOwnerAuthorization> {
+  const expectedEmail = process.env.SAAS_OWNER_EMAIL?.trim().toLowerCase();
+  const expectedKey = process.env.SAAS_OWNER_ACCESS_KEY;
+  if (!expectedEmail || !expectedKey || expectedKey.length < 32) {
+    return {
+      response: Response.json(
+        { error: "إعدادات مدير المنصة غير مكتملة أو غير آمنة." },
+        { status: 503 },
+      ),
+    };
+  }
+  const suppliedKey = request.headers.get("x-saas-owner-key") ?? "";
+  const expectedKeyBytes = Buffer.from(expectedKey);
+  const suppliedKeyBytes = Buffer.from(suppliedKey);
+  if (
+    suppliedKeyBytes.length !== expectedKeyBytes.length ||
+    !timingSafeEqual(suppliedKeyBytes, expectedKeyBytes)
+  ) {
+    return {
+      response: Response.json(
+        { error: "ليس لديك صلاحية الوصول إلى إدارة المنصة." },
+        { status: 403 },
+      ),
+    };
+  }
+
+  const accessToken = request.headers
+    .get("authorization")
+    ?.match(/^Bearer (.+)$/i)?.[1];
+  if (!accessToken) {
+    return {
+      response: Response.json({ error: "يلزم تسجيل الدخول." }, { status: 401 }),
+    };
+  }
+
+  let supabase;
+  try {
+    supabase = getSupabaseAdminClient();
+  } catch {
+    return {
+      response: Response.json(
+        { error: "إعدادات Supabase غير مكتملة." },
+        { status: 503 },
+      ),
+    };
+  }
+
+  const { data, error } = await supabase.auth.getUser(accessToken);
+  if (error || !data.user) {
+    return {
+      response: Response.json(
+        { error: "انتهت الجلسة. سجّل الدخول مجدداً." },
+        { status: 401 },
+      ),
+    };
+  }
+  if (data.user.email?.trim().toLowerCase() !== expectedEmail) {
+    return {
+      response: Response.json(
+        { error: "ليس لديك صلاحية الوصول إلى إدارة المنصة." },
+        { status: 403 },
+      ),
+    };
+  }
+
+  return { userId: data.user.id };
+}
 
 export async function authorizeWorkspace(
   request: Request,

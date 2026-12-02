@@ -8,6 +8,7 @@ interface RegistrationResponse {
   error?: string;
   message?: string;
   clinicCode?: string;
+  clinicEmailSent?: boolean;
 }
 
 async function fileToBase64(file: File) {
@@ -33,11 +34,16 @@ export default function RegisterPage() {
   const [adminName, setAdminName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [username, setUsername] = useState("");
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage("");
+    if (password !== confirmPassword) {
+      setErrorMessage(t("register.passwordMismatch"));
+      return;
+    }
     setLoading(true);
 
     try {
@@ -67,10 +73,12 @@ export default function RegisterPage() {
         throw new Error(result.error || t("register.registrationError"));
       }
 
+      const successMessage =
+        result.clinicEmailSent === false
+          ? t("register.createdEmailFailed")
+          : result.message || t("register.created");
       alert(
-        `${result.message === "تم إنشاء المركز وإرسال رمز الدخول إلى بريد المالك الإلكتروني."
-          ? t("register.createdWithEmail")
-          : result.message || t("register.created")}\n${t("login.clinicCode")}: ${result.clinicCode}`,
+        `${successMessage}\n${t("login.clinicCode")}: ${result.clinicCode}`,
       );
       navigate("/login");
     } catch (error: unknown) {
@@ -136,6 +144,19 @@ export default function RegisterPage() {
           <div>
             <label className="block text-gray-700 font-semibold mb-1">{t("register.password")}</label>
             <input type="password" required minLength={10} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} className="w-full border rounded-lg p-2" placeholder="********" />
+          </div>
+          <div>
+            <label className="block text-gray-700 font-semibold mb-1">{t("users.confirmPassword")}</label>
+            <input
+              type="password"
+              required
+              minLength={10}
+              maxLength={72}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full border rounded-lg p-2"
+              placeholder="********"
+            />
           </div>
 
           {errorMessage && (
