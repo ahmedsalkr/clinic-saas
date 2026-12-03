@@ -108,6 +108,7 @@
   "dashboard.labName": "اسم التحليل",
   "dashboard.serviceName": "اسم الخدمة",
   "dashboard.supplyName": "اسم المستلزم",
+  "dashboard.selectService": "اختر صنفاً",
   "dashboard.servicePlaceholder": "ابحث واختر خدمة",
   "dashboard.labPlaceholder": "اختر تحليلاً أو اكتب اسماً مخصصاً",
   "dashboard.supplyPlaceholder": "اختر مستلزماً أو اكتب اسماً مخصصاً",

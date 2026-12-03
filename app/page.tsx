@@ -54,6 +54,7 @@ interface Patient {
   category?: string;
   quantity?: number;
   unitPrice?: number;
+  totalPrice?: number;
   addedBy?: string;
   paymentMethod?: string;
 }
@@ -124,6 +125,8 @@ function calculateServiceTotal(quantity: number, unitPrice: number) {
   return Math.round(quantity * unitPrice * 100) / 100;
 }
 
+const CUSTOM_SERVICE_VALUE = "__custom_service__";
+
 export default function Home() {
   const router = useRouter();
   const { isNavigating, navigate } = useSafeNavigation();
@@ -152,9 +155,10 @@ export default function Home() {
   const [patientAge, setPatientAge] = useState("");
   const [serviceType, setServiceType] = useState("كشف بطن");
   const [serviceItem, setServiceItem] = useState("");
-  const [servicePrice, setServicePrice] = useState("");
+  const [selectedService, setSelectedService] = useState("");
   const [serviceQuantity, setServiceQuantity] = useState("1");
-  const [serviceUnitPrice, setServiceUnitPrice] = useState("");
+  const [unitPrice, setUnitPrice] = useState("");
+  const [totalPrice, setTotalPrice] = useState("");
   const [selectedDoctorName, setSelectedDoctorName] = useState("");
   const [procedureDetails, setProcedureDetails] = useState("");
 
@@ -168,10 +172,7 @@ export default function Home() {
 
   // حالة لإظهار الاقتراحات
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [showServiceSuggestions, setShowServiceSuggestions] = useState(false);
-  const [highlightedServiceIndex, setHighlightedServiceIndex] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState("كاش");
-  const serviceInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -305,21 +306,26 @@ export default function Home() {
             : null;
     const isCatalogService = catalogType !== null;
     const selectedCatalogService = clinicServices.find(
-      (item) => item.type === catalogType && item.name === serviceItem.trim(),
+      (item) => item.type === catalogType && item.id === selectedService,
     );
+    const isCustomService = selectedService === CUSTOM_SERVICE_VALUE;
     const quantity = Number(serviceQuantity);
-    const unitPrice = Number(serviceUnitPrice);
-    const totalPrice = calculateServiceTotal(quantity, unitPrice);
+    const parsedUnitPrice = Number(unitPrice);
+    const computedTotalPrice = calculateServiceTotal(quantity, parsedUnitPrice);
     if (
       !patientName ||
       (isCatalogService &&
-        (!selectedCatalogService ||
-          !serviceUnitPrice.trim() ||
+        ((!isCustomService && !selectedCatalogService) ||
+          (isCustomService && !serviceItem.trim()) ||
+          !unitPrice.trim() ||
           !Number.isInteger(quantity) ||
           quantity < 1 ||
-          !Number.isFinite(unitPrice) ||
-          unitPrice < 0)) ||
-      (!isCatalogService && !servicePrice)
+          !Number.isFinite(parsedUnitPrice) ||
+          parsedUnitPrice < 0)) ||
+      (!isCatalogService &&
+        (!totalPrice.trim() ||
+          !Number.isFinite(Number(totalPrice)) ||
+          Number(totalPrice) < 0))
     ) {
       alert(
         isCatalogService
@@ -344,8 +350,12 @@ export default function Home() {
         name: patientName,
         phone: patientPhone,
         age: patientAge,
-        service: isCatalogService ? selectedCatalogService!.name : serviceType,
-        price: String(isCatalogService ? totalPrice : Number(servicePrice)),
+        service: isCatalogService
+          ? isCustomService
+            ? serviceItem.trim()
+            : selectedCatalogService!.name
+          : serviceType,
+        price: String(isCatalogService ? computedTotalPrice : Number(totalPrice)),
         queueNumber,
         date: getLocalDateString(now),
         time: now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
@@ -357,7 +367,8 @@ export default function Home() {
         room: selectedRoom,
         category: serviceType,
         quantity: isCatalogService ? quantity : 1,
-        unitPrice: isCatalogService ? unitPrice : Number(servicePrice),
+        unitPrice: isCatalogService ? parsedUnitPrice : Number(totalPrice),
+        totalPrice: isCatalogService ? computedTotalPrice : Number(totalPrice),
         addedBy: localStorage.getItem("userName") || t("dashboard.unknown"),
         paymentMethod: paymentMethod,
       };
@@ -374,9 +385,10 @@ export default function Home() {
       setPatientPhone("");
       setPatientAge("");
       setServiceItem("");
-      setServicePrice("");
+      setSelectedService("");
       setServiceQuantity("1");
-      setServiceUnitPrice("");
+      setUnitPrice("");
+      setTotalPrice("");
       setSelectedDoctorName("");
       setProcedureDetails("");
       setSelectedRoom("");
@@ -478,22 +490,6 @@ const handleSwap = (patientToSwap: Patient) => {
   const serviceCatalog = serviceCatalogType
     ? clinicServices.filter((item) => item.type === serviceCatalogType)
     : null;
-  const filteredServiceCatalog =
-    serviceCatalog?.filter((item) => {
-      const searchTerm = serviceItem.trim().toLocaleLowerCase();
-      return item.name.toLocaleLowerCase().includes(searchTerm);
-    }) ?? [];
-  const selectServiceCatalogItem = (item: ClinicService) => {
-    const previousItem = serviceCatalog?.find(
-      (catalogItem) => catalogItem.name === serviceItem,
-    );
-    setServiceItem(item.name);
-    setServiceUnitPrice(String(item.default_price));
-    const quantity = previousItem ? Number(serviceQuantity) || 1 : 1;
-    setServiceQuantity(String(quantity));
-    setServicePrice(String(calculateServiceTotal(quantity, item.default_price)));
-    setShowServiceSuggestions(false);
-  };
   const procedureQuickOptions =
     serviceType === "طوارئ"
       ? ["خياطة جرح ٥ غرز", "إزالة دمل", "تنظيف جرح", "تغيير ضمادة"]
@@ -783,10 +779,10 @@ const handleSwap = (patientToSwap: Patient) => {
                   onChange={(e) => {
                     setServiceType(e.target.value);
                     setServiceItem("");
-                    setServicePrice("");
+                    setSelectedService("");
+                    setTotalPrice("");
                     setServiceQuantity("1");
-                    setServiceUnitPrice("");
-                    setShowServiceSuggestions(false);
+                    setUnitPrice("");
                     setSelectedDoctorName("");
                     setProcedureDetails("");
                     setSelectedRoom("");
@@ -820,138 +816,73 @@ const handleSwap = (patientToSwap: Patient) => {
                           ? t("dashboard.labName")
                           : t("dashboard.supplyName")}
                     </label>
-                    <input
+                    <select
                       id="service-item"
-                      ref={serviceInputRef}
-                      value={serviceItem}
+                      value={selectedService}
                       onChange={(e) => {
-                        const nextValue = e.target.value;
+                        const value = e.target.value;
+                        setSelectedService(value);
+                        if (value === CUSTOM_SERVICE_VALUE) {
+                          setServiceItem("");
+                          setUnitPrice("");
+                          setTotalPrice("");
+                          return;
+                        }
                         const selectedItem = serviceCatalog.find(
-                          (item) => item.name === nextValue,
+                          (item) => item.id === value,
                         );
-                        const previousItem = serviceCatalog.find(
-                          (item) => item.name === serviceItem,
+                        if (!selectedItem) {
+                          setServiceItem("");
+                          setUnitPrice("");
+                          setTotalPrice("");
+                          return;
+                        }
+                        setServiceItem(selectedItem.name);
+                        setUnitPrice(String(selectedItem.default_price));
+                        const quantity = Math.max(
+                          1,
+                          Number(serviceQuantity) || 1,
                         );
-                        setServiceItem(nextValue);
-                        if (selectedItem) {
-                          setServiceUnitPrice(String(selectedItem.default_price));
-                          setServicePrice(
-                            String(
-                              calculateServiceTotal(
-                                Math.max(1, Number(serviceQuantity) || 1),
-                                selectedItem.default_price,
-                              ),
+                        setServiceQuantity(String(quantity));
+                        setTotalPrice(
+                          String(
+                            calculateServiceTotal(
+                              quantity,
+                              selectedItem.default_price,
                             ),
-                          );
-                        } else if (previousItem) {
-                          setServiceUnitPrice("");
-                          setServicePrice("");
-                        }
-                        setHighlightedServiceIndex(0);
-                        setShowServiceSuggestions(true);
+                          ),
+                        );
                       }}
-                      onFocus={() => {
-                        setShowServiceSuggestions(true);
-                        if (window.matchMedia("(max-width: 639px)").matches) {
-                          window.setTimeout(
-                            () =>
-                              serviceInputRef.current?.scrollIntoView({
-                                block: "start",
-                                behavior: "smooth",
-                              }),
-                            300,
-                          );
-                        }
-                      }}
-                      onBlur={() =>
-                        setTimeout(() => setShowServiceSuggestions(false), 200)
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") {
-                          setShowServiceSuggestions(false);
-                        } else if (e.key === "ArrowDown") {
-                          e.preventDefault();
-                          setShowServiceSuggestions(true);
-                          if (filteredServiceCatalog.length > 0) {
-                            setHighlightedServiceIndex((index) =>
-                              Math.min(
-                                index + 1,
-                                filteredServiceCatalog.length - 1,
-                              ),
-                            );
-                          }
-                        } else if (e.key === "ArrowUp") {
-                          e.preventDefault();
-                          setHighlightedServiceIndex((index) =>
-                            Math.max(index - 1, 0),
-                          );
-                        } else if (
-                          e.key === "Enter" &&
-                          showServiceSuggestions &&
-                          filteredServiceCatalog[highlightedServiceIndex]
-                        ) {
-                          e.preventDefault();
-                          selectServiceCatalogItem(
-                            filteredServiceCatalog[highlightedServiceIndex]!,
-                          );
-                        }
-                      }}
-                      role="combobox"
-                      aria-autocomplete="list"
-                      aria-expanded={showServiceSuggestions}
-                      aria-controls="service-catalog-options"
-                      aria-activedescendant={
-                        showServiceSuggestions &&
-                        filteredServiceCatalog[highlightedServiceIndex]
-                          ? `service-option-${filteredServiceCatalog[highlightedServiceIndex]!.id}`
-                          : undefined
-                      }
-                      autoComplete="off"
                       className="w-full border border-gray-300 rounded-lg px-3 py-3 text-base"
-                      placeholder={
-                        serviceType === "خدمات"
-                          ? t("dashboard.servicePlaceholder")
-                          : serviceType === "معمل"
-                            ? t("dashboard.labPlaceholder")
-                            : t("dashboard.supplyPlaceholder")
-                      }
                       required
-                    />
-                    <div
-                      id="service-catalog-options"
-                      role="listbox"
-                      hidden={!showServiceSuggestions}
-                      className="absolute z-20 mt-1 max-h-[300px] w-full overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white shadow-lg"
                     >
-                      {filteredServiceCatalog.length > 0 ? (
-                        filteredServiceCatalog.map((item, index) => (
-                          <button
-                            id={`service-option-${item.id}`}
-                            key={item.id}
-                            type="button"
-                            role="option"
-                            aria-selected={highlightedServiceIndex === index}
-                            onTouchStart={() =>
-                              setHighlightedServiceIndex(index)
-                            }
-                            onClick={() => selectServiceCatalogItem(item)}
-                            className={`block w-full px-3 py-3 text-start text-base ${
-                              highlightedServiceIndex === index
-                                ? "bg-blue-100 text-blue-900"
-                                : "text-gray-800"
-                            }`}
-                          >
-                            <span className="block">
-                              {item.name} — {item.default_price} {t("common.currency")}
-                            </span>
-                          </button>
-                        ))
-                      ) : (
-                        <p className="px-3 py-3 text-base text-gray-600">
-                          {t("dashboard.noCatalogResults")}
-                        </p>
-                      )}
-                    </div>
+                      <option value="">{t("dashboard.selectService")}</option>
+                      {serviceCatalog.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name} — {item.default_price} {t("common.currency")}
+                        </option>
+                      ))}
+                      <option value={CUSTOM_SERVICE_VALUE}>
+                        إضافة صنف جديد / سعر مخصص
+                      </option>
+                    </select>
+                    {selectedService === CUSTOM_SERVICE_VALUE && (
+                      <input
+                        id="service-item"
+                        value={serviceItem}
+                        onChange={(event) => setServiceItem(event.target.value)}
+                        maxLength={120}
+                        className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-3 text-base"
+                        placeholder={
+                          serviceType === "خدمات"
+                            ? t("dashboard.servicePlaceholder")
+                            : serviceType === "معمل"
+                              ? t("dashboard.labPlaceholder")
+                              : t("dashboard.supplyPlaceholder")
+                        }
+                        required
+                      />
+                    )}
                     {serviceCatalogError && (
                       <p role="alert" className="mt-2 text-sm text-red-700">
                         {serviceCatalogError}
@@ -989,7 +920,7 @@ const handleSwap = (patientToSwap: Patient) => {
                           serviceType === "مستلزمات";
                         if (selectedDoc) {
                           if (!isCatalogService) {
-                            setServicePrice(selectedDoc.price.toString());
+                            setTotalPrice(selectedDoc.price.toString());
                           }
                           setSelectedDoctorName(selectedDoc.name);
                           setSelectedRoom(selectedDoc.room || "");
@@ -1083,10 +1014,11 @@ const handleSwap = (patientToSwap: Patient) => {
                         const quantity = event.target.value;
                         setServiceQuantity(quantity);
                         const parsedQuantity = Number(quantity);
-                        const parsedPrice = Number(serviceUnitPrice);
-                        setServicePrice(
+                        const parsedPrice = Number(unitPrice);
+                        setTotalPrice(
                           Number.isInteger(parsedQuantity) &&
                             parsedQuantity > 0 &&
+                            unitPrice.trim() &&
                             Number.isFinite(parsedPrice)
                             ? String(calculateServiceTotal(parsedQuantity, parsedPrice))
                             : "",
@@ -1102,14 +1034,15 @@ const handleSwap = (patientToSwap: Patient) => {
                       min="0"
                       step="0.01"
                       required
-                      value={serviceUnitPrice}
+                      value={unitPrice}
                       onChange={(event) => {
                         const price = event.target.value;
-                        setServiceUnitPrice(price);
+                        setUnitPrice(price);
                         const parsedPrice = Number(price);
                         const parsedQuantity = Number(serviceQuantity);
-                        setServicePrice(
-                          Number.isFinite(parsedPrice) &&
+                        setTotalPrice(
+                          price.trim() &&
+                            Number.isFinite(parsedPrice) &&
                             Number.isInteger(parsedQuantity) &&
                             parsedQuantity > 0
                             ? String(calculateServiceTotal(parsedQuantity, parsedPrice))
@@ -1122,7 +1055,7 @@ const handleSwap = (patientToSwap: Patient) => {
                   <div className="rounded-lg bg-green-50 p-2">
                     <span className="mb-1 block font-semibold">{t("dashboard.totalPrice")}</span>
                     <output className="block font-bold text-green-800">
-                      {servicePrice || "0"} {t("common.currency")}
+                      {totalPrice || "0"} {t("common.currency")}
                     </output>
                   </div>
                 </div>
@@ -1131,8 +1064,8 @@ const handleSwap = (patientToSwap: Patient) => {
                   <label className="block text-gray-700 font-semibold mb-1">{t("dashboard.price")}</label>
                   <input
                     type="number"
-                    value={servicePrice}
-                    onChange={(e) => setServicePrice(e.target.value)}
+                    value={totalPrice}
+                    onChange={(e) => setTotalPrice(e.target.value)}
                     className="w-full border border-gray-300 rounded-lg p-2"
                     placeholder={t("dashboard.enterPrice")}
                   />

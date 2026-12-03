@@ -108,6 +108,7 @@
   "dashboard.labName": "Test name",
   "dashboard.serviceName": "Service name",
   "dashboard.supplyName": "Supply name",
+  "dashboard.selectService": "Select an item",
   "dashboard.servicePlaceholder": "Search and select a service",
   "dashboard.labPlaceholder": "Choose a test or enter a custom name",
   "dashboard.supplyPlaceholder": "Choose a supply or enter a custom name",
