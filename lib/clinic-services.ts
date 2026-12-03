@@ -10,6 +10,11 @@ export interface ClinicService {
   default_price: number;
 }
 
+export type ClinicServiceDraft = Pick<
+  ClinicService,
+  "type" | "name" | "default_price"
+>;
+
 export function isClinicServiceType(
   value: unknown,
 ): value is ClinicServiceType {
@@ -58,6 +63,10 @@ function cacheKey(clinicId: string) {
   return `clinic:${clinicId}:services`;
 }
 
+function pendingKey(clinicId: string) {
+  return `clinic:${clinicId}:pending-services`;
+}
+
 export function readCachedClinicServices(clinicId: string): ClinicService[] {
   if (typeof window === "undefined") return [];
   const cached = localStorage.getItem(cacheKey(clinicId));
@@ -73,7 +82,99 @@ export function cacheClinicServices(
   localStorage.setItem(cacheKey(clinicId), JSON.stringify(services));
 }
 
+function readPendingClinicServices(clinicId: string): ClinicServiceDraft[] {
+  if (typeof window === "undefined") return [];
+  const pending = localStorage.getItem(pendingKey(clinicId));
+  if (!pending) return [];
+
+  const parsed: unknown = JSON.parse(pending);
+  if (!Array.isArray(parsed)) {
+    throw new Error("The pending clinic service list is invalid.");
+  }
+  return parsed.map((item, index) => {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      Array.isArray(item) ||
+      !("type" in item) ||
+      !isClinicServiceType(item.type) ||
+      !("name" in item) ||
+      typeof item.name !== "string" ||
+      !item.name.trim() ||
+      !("default_price" in item) ||
+      typeof item.default_price !== "number" ||
+      !Number.isFinite(item.default_price) ||
+      item.default_price < 0
+    ) {
+      throw new Error(`Invalid pending clinic service at position ${index}.`);
+    }
+
+    return {
+      type: item.type,
+      name: item.name.trim(),
+      default_price: item.default_price,
+    };
+  });
+}
+
+export function queueClinicServicesForSync(
+  clinicId: string,
+  services: ClinicServiceDraft[],
+) {
+  if (typeof window === "undefined") return;
+  const pending = new Map(
+    readPendingClinicServices(clinicId).map((service) => [
+      `${service.type}:${service.name}`,
+      service,
+    ]),
+  );
+  for (const service of services) {
+    pending.set(`${service.type}:${service.name}`, {
+      ...service,
+      name: service.name.trim(),
+    });
+  }
+  localStorage.setItem(
+    pendingKey(clinicId),
+    JSON.stringify(Array.from(pending.values())),
+  );
+}
+
+export function clearQueuedClinicServices(
+  clinicId: string,
+  services: ClinicServiceDraft[],
+) {
+  if (typeof window === "undefined") return;
+  const keysToClear = new Set(
+    services.map((service) => `${service.type}:${service.name.trim()}`),
+  );
+  const remaining = readPendingClinicServices(clinicId).filter(
+    (service) => !keysToClear.has(`${service.type}:${service.name}`),
+  );
+  if (remaining.length === 0) {
+    localStorage.removeItem(pendingKey(clinicId));
+    return;
+  }
+  localStorage.setItem(pendingKey(clinicId), JSON.stringify(remaining));
+}
+
+async function syncPendingClinicServices(clinicId: string) {
+  const pending = readPendingClinicServices(clinicId);
+  if (pending.length === 0) return;
+
+  const { error } = await getSupabaseClient()
+    .from("clinic_services")
+    .upsert(
+      pending.map((service) => ({ ...service, clinic_id: clinicId })),
+      { onConflict: "clinic_id,type,name" },
+    );
+  if (error) throw error;
+
+  localStorage.removeItem(pendingKey(clinicId));
+}
+
 export async function fetchClinicServices(clinicId: string) {
+  await syncPendingClinicServices(clinicId);
   const { data, error } = await getSupabaseClient()
     .from("clinic_services")
     .select("id, clinic_id, type, name, default_price")

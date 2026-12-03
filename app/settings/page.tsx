@@ -11,14 +11,22 @@ import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import {
+  clearQueuedClinicServices,
   cacheClinicServices,
   fetchClinicServices,
   isClinicServiceType,
   parseClinicServices,
+  queueClinicServicesForSync,
   readCachedClinicServices,
   type ClinicService,
+  type ClinicServiceDraft,
   type ClinicServiceType,
 } from "@/lib/clinic-services";
+import {
+  masterLabs,
+  masterServices,
+  masterSupplies,
+} from "@/lib/master-catalog";
 import {
   useLanguage,
   useTranslations,
@@ -33,6 +41,48 @@ interface ClinicResponse {
     address: string;
     logo_url: string | null;
   };
+}
+
+type MasterCatalogSelection = {
+  checked: boolean;
+  price: string;
+};
+
+const masterCatalogGroups: {
+  type: ClinicServiceType;
+  titleKey:
+    | "dashboard.services"
+    | "dashboard.lab"
+    | "dashboard.supplies";
+  items: readonly string[];
+}[] = [
+  { type: "service", titleKey: "dashboard.services", items: masterServices },
+  { type: "lab", titleKey: "dashboard.lab", items: masterLabs },
+  { type: "supply", titleKey: "dashboard.supplies", items: masterSupplies },
+];
+
+function masterCatalogKey(type: ClinicServiceType, name: string) {
+  return `${type}:${name}`;
+}
+
+function getMasterCatalogSelections(
+  services: ClinicService[],
+): Record<string, MasterCatalogSelection> {
+  const selections: Record<string, MasterCatalogSelection> = {};
+  for (const group of masterCatalogGroups) {
+    for (const name of group.items) {
+      const service = services.find(
+        (item) => item.type === group.type && item.name === name,
+      );
+      if (service) {
+        selections[masterCatalogKey(group.type, name)] = {
+          checked: true,
+          price: String(service.default_price),
+        };
+      }
+    }
+  }
+  return selections;
 }
 
 async function fileToBase64(file: File) {
@@ -61,11 +111,17 @@ export default function ClinicSettingsPage() {
   const [serviceType, setServiceType] = useState<ClinicServiceType>("service");
   const [serviceName, setServiceName] = useState("");
   const [servicePrice, setServicePrice] = useState("");
+  const [masterSelections, setMasterSelections] = useState<
+    Record<string, MasterCatalogSelection>
+  >({});
+  const [isSavingMasterCatalog, setIsSavingMasterCatalog] = useState(false);
   const [isSavingServices, setIsSavingServices] = useState(false);
   const [serviceError, setServiceError] = useState("");
+  const [serviceNotice, setServiceNotice] = useState("");
 
   useEffect(() => {
     let active = true;
+    let refreshCatalog: (() => void) | null = null;
     const load = async () => {
       try {
         const profile = await getCurrentProfile();
@@ -80,24 +136,30 @@ export default function ClinicSettingsPage() {
         try {
           cachedServices = readCachedClinicServices(profile.clinicId);
           setClinicServices(cachedServices);
+          setMasterSelections(getMasterCatalogSelections(cachedServices));
         } catch (error) {
           console.error("Unable to read the cached clinic service catalog.", error);
           setServiceError(t("settings.servicePricesLoadError"));
         }
         if (isSupabaseConfigured()) {
-          void fetchClinicServices(profile.clinicId)
-            .then((services) => {
-              if (active) {
-                setClinicServices(services);
-                setServiceError("");
-              }
-            })
-            .catch((error: unknown) => {
-              console.error("Unable to load clinic service prices.", error);
-              if (active && cachedServices.length === 0) {
-                setServiceError(t("settings.servicePricesLoadError"));
-              }
-            });
+          refreshCatalog = () => {
+            void fetchClinicServices(profile.clinicId)
+              .then((services) => {
+                if (active) {
+                  setClinicServices(services);
+                  setMasterSelections(getMasterCatalogSelections(services));
+                  setServiceError("");
+                }
+              })
+              .catch((error: unknown) => {
+                console.error("Unable to load clinic service prices.", error);
+                if (active && cachedServices.length === 0) {
+                  setServiceError(t("settings.servicePricesLoadError"));
+                }
+              });
+          };
+          window.addEventListener("online", refreshCatalog);
+          refreshCatalog();
         }
         const { data, error: sessionError } =
           await getSupabaseClient().auth.getSession();
@@ -130,6 +192,9 @@ export default function ClinicSettingsPage() {
     void load();
     return () => {
       active = false;
+      if (refreshCatalog) {
+        window.removeEventListener("online", refreshCatalog);
+      }
     };
   }, [router, t]);
 
@@ -224,6 +289,105 @@ export default function ClinicSettingsPage() {
       );
     } finally {
       setIsSavingServices(false);
+    }
+  };
+
+  const saveMasterCatalogItems = async () => {
+    const selectedServices: ClinicServiceDraft[] = [];
+    for (const group of masterCatalogGroups) {
+      for (const name of group.items) {
+        const selection = masterSelections[masterCatalogKey(group.type, name)];
+        if (!selection?.checked) continue;
+
+        const price = Number(selection.price);
+        if (
+          !selection.price.trim() ||
+          !Number.isFinite(price) ||
+          price < 0
+        ) {
+          setServiceError(t("settings.servicePriceInvalid"));
+          setServiceNotice("");
+          return;
+        }
+        selectedServices.push({
+          type: group.type,
+          name,
+          default_price: price,
+        });
+      }
+    }
+
+    if (selectedServices.length === 0) {
+      setServiceError(t("settings.masterCatalogSelectItems"));
+      setServiceNotice("");
+      return;
+    }
+
+    setServiceError("");
+    setServiceNotice("");
+    setIsSavingMasterCatalog(true);
+    try {
+      let savedServices: ClinicService[];
+      const canSync = navigator.onLine && isSupabaseConfigured();
+      if (canSync) {
+        const { data, error } = await getSupabaseClient()
+          .from("clinic_services")
+          .upsert(
+            selectedServices.map((service) => ({
+              ...service,
+              clinic_id: serviceClinicId,
+            })),
+            { onConflict: "clinic_id,type,name" },
+          )
+          .select("id, clinic_id, type, name, default_price");
+        if (error) throw error;
+        savedServices = parseClinicServices(data, serviceClinicId);
+        clearQueuedClinicServices(serviceClinicId, selectedServices);
+      } else {
+        queueClinicServicesForSync(serviceClinicId, selectedServices);
+        savedServices = selectedServices.map((service) => {
+          const existing = clinicServices.find(
+            (item) =>
+              item.type === service.type && item.name === service.name,
+          );
+          return existing
+            ? { ...existing, default_price: service.default_price }
+            : {
+                ...service,
+                id: crypto.randomUUID(),
+                clinic_id: serviceClinicId,
+              };
+        });
+      }
+
+      const updatedServices = new Map(
+        clinicServices.map((service) => [masterCatalogKey(service.type, service.name), service]),
+      );
+      for (const service of savedServices) {
+        updatedServices.set(
+          masterCatalogKey(service.type, service.name),
+          service,
+        );
+      }
+      const nextServices = Array.from(updatedServices.values()).sort(
+        (a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name),
+      );
+      setClinicServices(nextServices);
+      cacheClinicServices(serviceClinicId, nextServices);
+      setServiceNotice(
+        canSync
+          ? t("settings.masterCatalogSaved")
+          : t("settings.masterCatalogOfflineSaved"),
+      );
+    } catch (error) {
+      console.error("Unable to save selected master catalog items.", error);
+      setServiceError(
+        error instanceof Error
+          ? error.message
+          : t("settings.servicePriceSaveError"),
+      );
+    } finally {
+      setIsSavingMasterCatalog(false);
     }
   };
 
@@ -390,6 +554,119 @@ export default function ClinicSettingsPage() {
               {serviceError}
             </p>
           )}
+          {serviceNotice && (
+            <p role="status" className="rounded-lg bg-green-100 p-3 text-green-800">
+              {serviceNotice}
+            </p>
+          )}
+          <div className="space-y-3 rounded-xl border border-gray-200 p-4">
+            <div>
+              <h3 className="text-lg font-bold">
+                {t("settings.masterCatalogTitle")}
+              </h3>
+              <p className="mt-1 text-sm text-gray-600">
+                {t("settings.masterCatalogDescription")}
+              </p>
+            </div>
+            {masterCatalogGroups.map((group) => (
+              <details
+                key={group.type}
+                className="rounded-lg border border-gray-200"
+              >
+                <summary className="cursor-pointer rounded-lg bg-gray-50 px-4 py-3 font-semibold">
+                  <span>{t(group.titleKey)}</span>
+                  <span className="ms-2 text-sm font-normal text-gray-600">
+                    (
+                    {
+                      group.items.filter(
+                        (name) =>
+                          masterSelections[
+                            masterCatalogKey(group.type, name)
+                          ]?.checked,
+                      ).length
+                    }
+                    )
+                  </span>
+                </summary>
+                <div className="grid gap-2 p-3 sm:grid-cols-2">
+                  {group.items.map((name) => {
+                    const key = masterCatalogKey(group.type, name);
+                    const selection = masterSelections[key];
+                    return (
+                      <div
+                        key={name}
+                        className="grid grid-cols-[auto_minmax(0,1fr)_7rem] items-center gap-2 rounded-md border border-gray-100 p-2"
+                      >
+                        <input
+                          id={`master-${key}`}
+                          type="checkbox"
+                          checked={selection?.checked ?? false}
+                          onChange={(event) => {
+                            setMasterSelections((current) => ({
+                              ...current,
+                              [key]: {
+                                checked: event.target.checked,
+                                price: selection?.price ?? "",
+                              },
+                            }));
+                            setServiceError("");
+                            setServiceNotice("");
+                          }}
+                          className="h-4 w-4"
+                        />
+                        <label
+                          htmlFor={`master-${key}`}
+                          className="text-sm leading-5"
+                        >
+                          {name}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          disabled={!selection?.checked}
+                          aria-label={`${t("settings.masterCatalogSetPrice")}: ${name}`}
+                          placeholder="0.00"
+                          value={selection?.price ?? ""}
+                          onChange={(event) => {
+                            const price = event.target.value;
+                            setMasterSelections((current) => ({
+                              ...current,
+                              [key]: {
+                                checked: true,
+                                price,
+                              },
+                            }));
+                            setServiceError("");
+                            setServiceNotice("");
+                          }}
+                          className="w-full rounded border p-2 text-sm disabled:bg-gray-100"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            ))}
+            <button
+              type="button"
+              disabled={
+                isSavingMasterCatalog ||
+                !Object.values(masterSelections).some(
+                  (selection) => selection.checked,
+                )
+              }
+              onClick={() => void saveMasterCatalogItems()}
+              className="w-full rounded-lg bg-blue-700 px-4 py-3 font-bold text-white disabled:opacity-50"
+            >
+              {isSavingMasterCatalog
+                ? t("settings.saving")
+                : t("settings.masterCatalogSaveAll")}
+            </button>
+          </div>
+          <h3 className="pt-2 text-lg font-bold">
+            {t("settings.customServiceTitle")}
+          </h3>
           <form
             onSubmit={addClinicService}
             className="grid grid-cols-1 gap-3 sm:grid-cols-4"

@@ -176,6 +176,7 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
+    let refreshClinicCatalog: (() => void) | null = null;
     const refreshTodayDate = () => setTodayDate(getLocalDateString());
     refreshTodayDate();
     window.addEventListener("focus", refreshTodayDate);
@@ -208,18 +209,22 @@ export default function Home() {
         refreshLocalData();
 
         if (profile.clinicId && isSupabaseConfigured()) {
-          void fetchClinicServices(profile.clinicId)
-            .then((services) => {
-              if (!active) return;
-              setClinicServices(services);
-              setServiceCatalogError("");
-            })
-            .catch((error: unknown) => {
-              console.error("Unable to load the clinic service catalog.", error);
-              if (active && cachedServices.length === 0) {
-                setServiceCatalogError(t("dashboard.serviceCatalogLoadError"));
-              }
-            });
+          refreshClinicCatalog = () => {
+            void fetchClinicServices(profile.clinicId)
+              .then((services) => {
+                if (!active) return;
+                setClinicServices(services);
+                setServiceCatalogError("");
+              })
+              .catch((error: unknown) => {
+                console.error("Unable to load the clinic service catalog.", error);
+                if (active && cachedServices.length === 0) {
+                  setServiceCatalogError(t("dashboard.serviceCatalogLoadError"));
+                }
+              });
+          };
+          window.addEventListener("online", refreshClinicCatalog);
+          refreshClinicCatalog();
         }
 
         if (profile.clinicId && isSupabaseConfigured()) {
@@ -260,6 +265,9 @@ export default function Home() {
       active = false;
       window.removeEventListener("focus", refreshTodayDate);
       window.removeEventListener("clinic-data-updated", refreshLocalData);
+      if (refreshClinicCatalog) {
+        window.removeEventListener("online", refreshClinicCatalog);
+      }
       if (realtimeChannel) {
         void getSupabaseClient().removeChannel(realtimeChannel);
       }
