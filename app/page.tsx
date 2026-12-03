@@ -23,6 +23,7 @@ import {
 import { syncClinicNow } from "@/app/offline-sync";
 import {
   fetchClinicServices,
+  getClinicServiceDisplayName,
   readCachedClinicServices,
   type ClinicService,
   type ClinicServiceType,
@@ -361,7 +362,7 @@ export default function Home() {
         service: isCatalogService
           ? isCustomService
             ? serviceItem.trim()
-            : selectedCatalogService!.name
+            : getClinicServiceDisplayName(selectedCatalogService!, language)
           : serviceType,
         price: String(isCatalogService ? computedTotalPrice : Number(totalPrice)),
         queueNumber,
@@ -815,7 +816,7 @@ const handleSwap = (patientToSwap: Patient) => {
                 {serviceCatalog && (
                   <div className="relative mb-3 w-full">
                     <label
-                      htmlFor="service-item"
+                      htmlFor="service-item-select"
                       className="block text-gray-700 font-semibold mb-1"
                     >
                       {serviceType === "خدمات"
@@ -825,7 +826,7 @@ const handleSwap = (patientToSwap: Patient) => {
                           : t("dashboard.supplyName")}
                     </label>
                     <select
-                      id="service-item"
+                      id="service-item-select"
                       value={selectedService}
                       onChange={(e) => {
                         const value = e.target.value;
@@ -867,7 +868,8 @@ const handleSwap = (patientToSwap: Patient) => {
                       <option value="">{t("dashboard.selectService")}</option>
                       {serviceCatalog.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.name} — {item.default_price} {t("common.currency")}
+                          {getClinicServiceDisplayName(item, language)} — {item.default_price}{" "}
+                          {t("common.currency")}
                         </option>
                       ))}
                       <option value={CUSTOM_SERVICE_VALUE}>
@@ -876,7 +878,7 @@ const handleSwap = (patientToSwap: Patient) => {
                     </select>
                     {selectedService === CUSTOM_SERVICE_VALUE && (
                       <input
-                        id="service-item"
+                        id="service-item-custom"
                         value={serviceItem}
                         onChange={(event) => setServiceItem(event.target.value)}
                         maxLength={120}

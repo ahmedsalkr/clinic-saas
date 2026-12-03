@@ -14,6 +14,7 @@ import {
   clearQueuedClinicServices,
   cacheClinicServices,
   fetchClinicServices,
+  getClinicServiceDisplayName,
   isClinicServiceType,
   parseClinicServices,
   queueClinicServicesForSync,
@@ -26,6 +27,8 @@ import {
   masterLabs,
   masterServices,
   masterSupplies,
+  findMasterCatalogItemByName,
+  type MasterCatalogItem,
 } from "@/lib/master-catalog";
 import {
   useLanguage,
@@ -54,14 +57,18 @@ const masterCatalogGroups: {
     | "dashboard.services"
     | "dashboard.lab"
     | "dashboard.supplies";
-  items: readonly string[];
+  items: readonly MasterCatalogItem[];
 }[] = [
   { type: "service", titleKey: "dashboard.services", items: masterServices },
   { type: "lab", titleKey: "dashboard.lab", items: masterLabs },
   { type: "supply", titleKey: "dashboard.supplies", items: masterSupplies },
 ];
 
-function masterCatalogKey(type: ClinicServiceType, name: string) {
+function masterCatalogKey(type: ClinicServiceType, id: string) {
+  return `${type}:${id}`;
+}
+
+function clinicServiceKey(type: ClinicServiceType, name: string) {
   return `${type}:${name}`;
 }
 
@@ -70,12 +77,14 @@ function getMasterCatalogSelections(
 ): Record<string, MasterCatalogSelection> {
   const selections: Record<string, MasterCatalogSelection> = {};
   for (const group of masterCatalogGroups) {
-    for (const name of group.items) {
+    for (const item of group.items) {
       const service = services.find(
-        (item) => item.type === group.type && item.name === name,
+        (serviceItem) =>
+          serviceItem.type === group.type &&
+          (serviceItem.master_id === item.id || serviceItem.name === item.ar),
       );
       if (service) {
-        selections[masterCatalogKey(group.type, name)] = {
+        selections[masterCatalogKey(group.type, item.id)] = {
           checked: true,
           price: String(service.default_price),
         };
@@ -96,7 +105,7 @@ export default function ClinicSettingsPage() {
   const router = useRouter();
   const { isNavigating, navigate } = useSafeNavigation();
   const t = useTranslations();
-  const { direction } = useLanguage();
+  const { direction, language } = useLanguage();
   const [clinicCode, setClinicCode] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -269,7 +278,7 @@ export default function ClinicSettingsPage() {
           name,
           default_price: defaultPrice,
         })
-        .select("id, clinic_id, type, name, default_price")
+        .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en")
         .single();
       if (error) throw error;
 
@@ -296,7 +305,9 @@ export default function ClinicSettingsPage() {
     const selectedServices: ClinicServiceDraft[] = [];
     for (const group of masterCatalogGroups) {
       for (const name of group.items) {
-        const selection = masterSelections[masterCatalogKey(group.type, name)];
+        const selection = masterSelections[
+          masterCatalogKey(group.type, name.id)
+        ];
         if (!selection?.checked) continue;
 
         const price = Number(selection.price);
@@ -311,8 +322,11 @@ export default function ClinicSettingsPage() {
         }
         selectedServices.push({
           type: group.type,
-          name,
+          name: name.ar,
           default_price: price,
+          master_id: name.id,
+          name_ar: name.ar,
+          name_en: name.en,
         });
       }
     }
@@ -339,7 +353,7 @@ export default function ClinicSettingsPage() {
             })),
             { onConflict: "clinic_id,type,name" },
           )
-          .select("id, clinic_id, type, name, default_price");
+          .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en");
         if (error) throw error;
         savedServices = parseClinicServices(data, serviceClinicId);
         clearQueuedClinicServices(serviceClinicId, selectedServices);
@@ -361,11 +375,14 @@ export default function ClinicSettingsPage() {
       }
 
       const updatedServices = new Map(
-        clinicServices.map((service) => [masterCatalogKey(service.type, service.name), service]),
+        clinicServices.map((service) => [
+          clinicServiceKey(service.type, service.name),
+          service,
+        ]),
       );
       for (const service of savedServices) {
         updatedServices.set(
-          masterCatalogKey(service.type, service.name),
+          clinicServiceKey(service.type, service.name),
           service,
         );
       }
@@ -407,6 +424,9 @@ export default function ClinicSettingsPage() {
           type: service.type,
           name,
           default_price: service.default_price,
+          master_id: service.master_id ?? null,
+          name_ar: service.name_ar ?? null,
+          name_en: service.name_en ?? null,
         })
         .eq("id", service.id)
         .eq("clinic_id", serviceClinicId);
@@ -579,9 +599,9 @@ export default function ClinicSettingsPage() {
                     (
                     {
                       group.items.filter(
-                        (name) =>
+                        (item) =>
                           masterSelections[
-                            masterCatalogKey(group.type, name)
+                            masterCatalogKey(group.type, item.id)
                           ]?.checked,
                       ).length
                     }
@@ -589,12 +609,12 @@ export default function ClinicSettingsPage() {
                   </span>
                 </summary>
                 <div className="grid gap-2 p-3 sm:grid-cols-2">
-                  {group.items.map((name) => {
-                    const key = masterCatalogKey(group.type, name);
+                  {group.items.map((item) => {
+                    const key = masterCatalogKey(group.type, item.id);
                     const selection = masterSelections[key];
                     return (
                       <div
-                        key={name}
+                        key={item.id}
                         className="grid grid-cols-[auto_minmax(0,1fr)_7rem] items-center gap-2 rounded-md border border-gray-100 p-2"
                       >
                         <input
@@ -618,14 +638,14 @@ export default function ClinicSettingsPage() {
                           htmlFor={`master-${key}`}
                           className="text-sm leading-5"
                         >
-                          {name}
+                          {item[language]}
                         </label>
                         <input
                           type="number"
                           min="0"
                           step="0.01"
                           disabled={!selection?.checked}
-                          aria-label={`${t("settings.masterCatalogSetPrice")}: ${name}`}
+                          aria-label={`${t("settings.masterCatalogSetPrice")}: ${item[language]}`}
                           placeholder="0.00"
                           value={selection?.price ?? ""}
                           onChange={(event) => {
@@ -727,84 +747,94 @@ export default function ClinicSettingsPage() {
                 </tr>
               </thead>
               <tbody>
-                {clinicServices.map((service) => (
-                  <tr key={service.id} className="border-t">
-                    <td className="p-2">
-                      <select
-                        aria-label={t("settings.servicePriceType")}
-                        value={service.type}
-                        onChange={(event) => {
-                          if (!isClinicServiceType(event.target.value)) return;
-                          const type = event.target.value;
-                          setClinicServices((items) =>
-                            items.map((item) =>
-                              item.id === service.id ? { ...item, type } : item,
-                            ),
-                          );
-                        }}
-                        className="w-full rounded border p-2"
-                      >
-                        <option value="service">{t("dashboard.services")}</option>
-                        <option value="lab">{t("dashboard.lab")}</option>
-                        <option value="supply">{t("dashboard.supplies")}</option>
-                      </select>
-                    </td>
-                    <td className="p-2">
-                      <input
-                        aria-label={t("settings.serviceName")}
-                        maxLength={120}
-                        value={service.name}
-                        onChange={(event) => {
-                          const name = event.target.value;
-                          setClinicServices((items) =>
-                            items.map((item) =>
-                              item.id === service.id ? { ...item, name } : item,
-                            ),
-                          );
-                        }}
-                        className="w-full rounded border p-2"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        aria-label={t("settings.serviceUnitPrice")}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={service.default_price}
-                        onChange={(event) => {
-                          const default_price = Number(event.target.value);
-                          setClinicServices((items) =>
-                            items.map((item) =>
-                              item.id === service.id
-                                ? { ...item, default_price }
-                                : item,
-                            ),
-                          );
-                        }}
-                        className="w-full rounded border p-2"
-                      />
-                    </td>
-                    <td className="flex gap-2 p-2">
-                      <button
-                        type="button"
-                        disabled={isSavingServices}
-                        onClick={() => void updateClinicService(service)}
-                        className="rounded bg-green-700 px-3 py-2 text-white disabled:opacity-50"
-                      >
-                        {t("settings.saveServicePrice")}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isSavingServices}
-                        onClick={() => void deleteClinicService(service)}
-                        className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-50"
-                      >
-                        {t("settings.deleteServicePrice")}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {clinicServices.map((service) => {
+                  const isMasterItem = Boolean(
+                    service.master_id ||
+                      findMasterCatalogItemByName(service.type, service.name),
+                  );
+                  return (
+                    <tr key={service.id} className="border-t">
+                      <td className="p-2">
+                        <select
+                          aria-label={t("settings.servicePriceType")}
+                          disabled={isMasterItem}
+                          value={service.type}
+                          onChange={(event) => {
+                            if (!isClinicServiceType(event.target.value)) return;
+                            const type = event.target.value;
+                            setClinicServices((items) =>
+                              items.map((item) =>
+                                item.id === service.id
+                                  ? { ...item, type }
+                                  : item,
+                              ),
+                            );
+                          }}
+                          className="w-full rounded border p-2"
+                        >
+                          <option value="service">{t("dashboard.services")}</option>
+                          <option value="lab">{t("dashboard.lab")}</option>
+                          <option value="supply">{t("dashboard.supplies")}</option>
+                        </select>
+                      </td>
+                      <td className="p-2">
+                        <input
+                          aria-label={t("settings.serviceName")}
+                          maxLength={120}
+                          value={getClinicServiceDisplayName(service, language)}
+                          disabled={isMasterItem}
+                          onChange={(event) => {
+                            const name = event.target.value;
+                            setClinicServices((items) =>
+                              items.map((item) =>
+                                item.id === service.id ? { ...item, name } : item,
+                              ),
+                            );
+                          }}
+                          className="w-full rounded border p-2"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          aria-label={t("settings.serviceUnitPrice")}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={service.default_price}
+                          onChange={(event) => {
+                            const default_price = Number(event.target.value);
+                            setClinicServices((items) =>
+                              items.map((item) =>
+                                item.id === service.id
+                                  ? { ...item, default_price }
+                                  : item,
+                              ),
+                            );
+                          }}
+                          className="w-full rounded border p-2"
+                        />
+                      </td>
+                      <td className="flex gap-2 p-2">
+                        <button
+                          type="button"
+                          disabled={isSavingServices}
+                          onClick={() => void updateClinicService(service)}
+                          className="rounded bg-green-700 px-3 py-2 text-white disabled:opacity-50"
+                        >
+                          {t("settings.saveServicePrice")}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingServices}
+                          onClick={() => void deleteClinicService(service)}
+                          className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-50"
+                        >
+                          {t("settings.deleteServicePrice")}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {clinicServices.length === 0 && (
                   <tr>
                     <td colSpan={4} className="p-4 text-center text-gray-500">

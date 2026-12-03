@@ -172,9 +172,17 @@ create table if not exists public.clinic_services (
   clinic_id uuid not null references public.clinics (id) on delete cascade,
   type text not null check (type in ('service', 'lab', 'supply')),
   name text not null check (btrim(name) <> ''),
+  master_id text,
+  name_ar text,
+  name_en text,
   default_price numeric(12, 2) not null check (default_price >= 0),
   unique (clinic_id, type, name)
 );
+
+alter table public.clinic_services
+  add column if not exists master_id text,
+  add column if not exists name_ar text,
+  add column if not exists name_en text;
 
 alter table public.clinic_records
   add column if not exists clinic_id uuid references public.clinics (id) on delete cascade;

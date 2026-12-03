@@ -1,4 +1,8 @@
 import { getSupabaseClient } from "@/lib/supabase";
+import {
+  findMasterCatalogItemByName,
+  getMasterCatalogItem,
+} from "@/lib/master-catalog";
 
 export type ClinicServiceType = "service" | "lab" | "supply";
 
@@ -8,12 +12,16 @@ export interface ClinicService {
   type: ClinicServiceType;
   name: string;
   default_price: number;
+  master_id?: string | null;
+  name_ar?: string | null;
+  name_en?: string | null;
 }
 
 export type ClinicServiceDraft = Pick<
   ClinicService,
   "type" | "name" | "default_price"
->;
+> &
+  Partial<Pick<ClinicService, "master_id" | "name_ar" | "name_en">>;
 
 export function isClinicServiceType(
   value: unknown,
@@ -44,7 +52,12 @@ export function parseClinicServices(
       typeof item.name !== "string" ||
       !("default_price" in item) ||
       typeof item.default_price !== "number" ||
-      !Number.isFinite(item.default_price)
+      !Number.isFinite(item.default_price) ||
+      ("master_id" in item &&
+        item.master_id !== null &&
+        typeof item.master_id !== "string") ||
+      ("name_ar" in item && item.name_ar !== null && typeof item.name_ar !== "string") ||
+      ("name_en" in item && item.name_en !== null && typeof item.name_en !== "string")
     ) {
       throw new Error(`Invalid clinic service at position ${index}.`);
     }
@@ -55,8 +68,33 @@ export function parseClinicServices(
       type: item.type,
       name: item.name,
       default_price: item.default_price,
+      master_id:
+        "master_id" in item && typeof item.master_id === "string"
+          ? item.master_id
+          : null,
+      name_ar:
+        "name_ar" in item && typeof item.name_ar === "string"
+          ? item.name_ar
+          : null,
+      name_en:
+        "name_en" in item && typeof item.name_en === "string"
+          ? item.name_en
+          : null,
     };
   });
+}
+
+export function getClinicServiceDisplayName(
+  service: ClinicService,
+  language: "ar" | "en",
+) {
+  const masterItem = service.master_id
+    ? getMasterCatalogItem(service.type, service.master_id)
+    : findMasterCatalogItemByName(service.type, service.name);
+  if (language === "en") {
+    return service.name_en || masterItem?.en || service.name;
+  }
+  return service.name_ar || masterItem?.ar || service.name;
 }
 
 function cacheKey(clinicId: string) {
@@ -104,7 +142,12 @@ function readPendingClinicServices(clinicId: string): ClinicServiceDraft[] {
       !("default_price" in item) ||
       typeof item.default_price !== "number" ||
       !Number.isFinite(item.default_price) ||
-      item.default_price < 0
+      item.default_price < 0 ||
+      ("master_id" in item &&
+        item.master_id !== null &&
+        typeof item.master_id !== "string") ||
+      ("name_ar" in item && item.name_ar !== null && typeof item.name_ar !== "string") ||
+      ("name_en" in item && item.name_en !== null && typeof item.name_en !== "string")
     ) {
       throw new Error(`Invalid pending clinic service at position ${index}.`);
     }
@@ -113,6 +156,18 @@ function readPendingClinicServices(clinicId: string): ClinicServiceDraft[] {
       type: item.type,
       name: item.name.trim(),
       default_price: item.default_price,
+      master_id:
+        "master_id" in item && typeof item.master_id === "string"
+          ? item.master_id
+          : null,
+      name_ar:
+        "name_ar" in item && typeof item.name_ar === "string"
+          ? item.name_ar
+          : null,
+      name_en:
+        "name_en" in item && typeof item.name_en === "string"
+          ? item.name_en
+          : null,
     };
   });
 }
@@ -177,7 +232,7 @@ export async function fetchClinicServices(clinicId: string) {
   await syncPendingClinicServices(clinicId);
   const { data, error } = await getSupabaseClient()
     .from("clinic_services")
-    .select("id, clinic_id, type, name, default_price")
+    .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en")
     .eq("clinic_id", clinicId)
     .order("type")
     .order("name");
