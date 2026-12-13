@@ -36,10 +36,10 @@ export async function sendClinicCodeEmail(
   clinicName: string,
   clinicCode: string,
 ) {
-  const loginUrl = `${(
-    process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-  ).replace(/\/+$/, "")}/login`;
-  const safeLoginUrl = escapeHtml(loginUrl);
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_APP_URL || "https://clinic-saas-navy.vercel.app"
+  ).replace(/\/+$/, "");
+  const safeLoginUrl = escapeHtml(`${baseUrl}/login`);
   const safeClinicName = escapeHtml(clinicName);
   const safeClinicCode = escapeHtml(clinicCode);
 
