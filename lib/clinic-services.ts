@@ -1,4 +1,7 @@
-import { getSupabaseClient } from "@/lib/supabase";
+import {
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from "@/lib/supabase";
 import {
   findMasterCatalogItemByName,
   getMasterCatalogItem,
@@ -211,6 +214,118 @@ export function clearQueuedClinicServices(
     return;
   }
   localStorage.setItem(pendingKey(clinicId), JSON.stringify(remaining));
+}
+
+export async function addCustomItemToCatalog(
+  clinicId: string,
+  type: ClinicServiceType,
+  name: string,
+  defaultPrice: number,
+  nameEn?: string,
+): Promise<ClinicService> {
+  const nameAr = name.trim();
+  const englishName = nameEn?.trim() || nameAr;
+  if (!clinicId || !nameAr || !Number.isFinite(defaultPrice) || defaultPrice < 0) {
+    throw new Error("A clinic, Arabic item name, and valid price are required.");
+  }
+
+  const draft: ClinicServiceDraft = {
+    type,
+    name: nameAr,
+    default_price: defaultPrice,
+    master_id: null,
+    name_ar: nameAr,
+    name_en: englishName,
+  };
+  const cachedServices = readCachedClinicServices(clinicId);
+  const cachedExisting = cachedServices.find(
+    (service) => service.type === type && service.name === nameAr,
+  );
+  const cacheService = (service: ClinicService) => {
+    const currentServices = readCachedClinicServices(clinicId);
+    const updatedServices = [
+      ...currentServices.filter(
+        (item) => item.type !== type || item.name !== nameAr,
+      ),
+      service,
+    ].sort(
+      (a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name),
+    );
+    cacheClinicServices(clinicId, updatedServices);
+  };
+
+  if (typeof navigator === "undefined" || !navigator.onLine || !isSupabaseConfigured()) {
+    const queuedDraft: ClinicServiceDraft = cachedExisting
+      ? {
+          type,
+          name: nameAr,
+          default_price: defaultPrice,
+          master_id: cachedExisting.master_id ?? null,
+          name_ar: cachedExisting.name_ar || nameAr,
+          name_en: cachedExisting.name_en || englishName,
+        }
+      : draft;
+    queueClinicServicesForSync(clinicId, [queuedDraft]);
+
+    const savedService: ClinicService = cachedExisting
+      ? {
+          ...cachedExisting,
+          default_price: defaultPrice,
+          name_ar: cachedExisting.name_ar || nameAr,
+          name_en: cachedExisting.name_en || englishName,
+        }
+      : {
+          ...draft,
+          id: crypto.randomUUID(),
+          clinic_id: clinicId,
+        };
+    cacheService(savedService);
+    return savedService;
+  }
+
+  const supabase = getSupabaseClient();
+  const { data: existingData, error: lookupError } = await supabase
+    .from("clinic_services")
+    .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en")
+    .eq("clinic_id", clinicId)
+    .eq("type", type)
+    .eq("name", nameAr)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+
+  let savedService: ClinicService;
+  if (existingData) {
+    const existing = parseClinicServices([existingData], clinicId)[0];
+    if (!existing) throw new Error("The existing clinic catalog item is invalid.");
+
+    const { data, error } = await supabase
+      .from("clinic_services")
+      .update({ default_price: defaultPrice })
+      .eq("id", existing.id)
+      .eq("clinic_id", clinicId)
+      .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en")
+      .single();
+    if (error) throw error;
+
+    const updated = parseClinicServices([data], clinicId)[0];
+    if (!updated) throw new Error("The updated clinic catalog item is invalid.");
+    savedService = updated;
+  } else {
+    const { data, error } = await supabase
+      .from("clinic_services")
+      .insert({ ...draft, clinic_id: clinicId })
+      .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en")
+      .single();
+    if (error) throw error;
+
+    const inserted = parseClinicServices([data], clinicId)[0];
+    if (!inserted) throw new Error("The saved clinic catalog item is invalid.");
+    savedService = inserted;
+  }
+
+  clearQueuedClinicServices(clinicId, [draft]);
+  cacheService(savedService);
+  return savedService;
 }
 
 async function syncPendingClinicServices(clinicId: string) {

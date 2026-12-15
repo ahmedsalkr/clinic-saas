@@ -130,6 +130,8 @@
   "dashboard.supplyPlaceholder": "Choose a supply or enter a custom name",
   "dashboard.noCatalogResults": "No match found. Ask an administrator to add this item to the price list.",
   "dashboard.serviceCatalogLoadError": "Unable to load prices. Check your connection or pricing settings.",
+  "dashboard.serviceCatalogSaveError": "Unable to save the item to the clinic catalog. Please try again.",
+  "dashboard.customItemCatalogAdminOnly": "The item was added to this invoice only. An administrator can save it to the clinic catalog for future registrations.",
   "dashboard.consultation": "Consultation:",
   "dashboard.procedureSutures": "Suture a wound (5 stitches)",
   "dashboard.procedureAbscess": "Drain an abscess",

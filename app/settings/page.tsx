@@ -315,7 +315,7 @@ export default function ClinicSettingsPage() {
       default_price: defaultPrice,
       master_id: null,
       name_ar: nameAr,
-      name_en: nameEn || null,
+      name_en: nameEn || nameAr,
     };
 
     try {
@@ -853,10 +853,16 @@ export default function ClinicSettingsPage() {
               </thead>
               <tbody>
                 {clinicServices.map((service) => {
-                  const isMasterItem = Boolean(
-                    service.master_id ||
-                      findMasterCatalogItemByName(service.type, service.name),
-                  );
+                  const isMasterItem =
+                    service.master_id === "custom"
+                      ? false
+                      : Boolean(
+                          service.master_id ||
+                            findMasterCatalogItemByName(
+                              service.type,
+                              service.name,
+                            ),
+                        );
                   return (
                     <tr key={service.id} className="border-t">
                       <td className="p-2">

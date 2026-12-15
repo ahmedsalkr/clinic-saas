@@ -22,6 +22,7 @@ import {
 } from "@/lib/supabase";
 import { syncClinicNow } from "@/app/offline-sync";
 import {
+  addCustomItemToCatalog,
   fetchClinicServices,
   getClinicServiceDisplayName,
   readCachedClinicServices,
@@ -163,6 +164,7 @@ export default function Home() {
   const [todayDate, setTodayDate] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [userRole, setUserRole] = useState<"admin" | "employee" | null>(null);
+  const [clinicWorkspaceId, setClinicWorkspaceId] = useState("");
   const [loginTime, setLoginTime] = useState("");
   const [clinicName, setClinicName] = useState("");
   const [clinicPhone, setClinicPhone] = useState("");
@@ -221,6 +223,7 @@ export default function Home() {
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
   const [serviceCatalogError, setServiceCatalogError] = useState("");
+  const [isSavingCustomItem, setIsSavingCustomItem] = useState(false);
 
   // حالة لإظهار الاقتراحات
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -251,6 +254,7 @@ export default function Home() {
         cacheProfile(profile);
         setDisplayName(profile.fullName);
         setUserRole(profile.role);
+        setClinicWorkspaceId(profile.clinicId);
         setClinicName(profile.clinicName);
         setClinicPhone(profile.clinicPhone);
         setClinicAddress(profile.clinicAddress);
@@ -352,6 +356,94 @@ export default function Home() {
     localStorage.setItem(shiftKey, currentShiftKey);
     localStorage.setItem(counterKey, currentQueue.toString());
     return `${stationId}-${currentQueue.toString().padStart(3, "0")}`;
+  };
+
+  const appendCustomItemToInvoice = (
+    category: ClinicServiceType,
+    name: string,
+    price: number,
+    service?: ClinicService,
+  ) => {
+    setInvoiceItems((items) => [
+      ...items,
+      {
+        id: crypto.randomUUID(),
+        category,
+        masterId: service?.master_id ?? null,
+        name: service
+          ? getClinicServiceDisplayName(service, language)
+          : name,
+        unitPrice: service?.default_price ?? price,
+        quantity: 1,
+        isCustom: service ? !service.master_id : true,
+      },
+    ]);
+    setCustomItemValues((current) => ({
+      ...current,
+      [category]: { name: "", price: "" },
+    }));
+    setShowCustomItemForm((current) => ({
+      ...current,
+      [category]: false,
+    }));
+  };
+
+  const addCustomItemToInvoice = async (category: ClinicServiceType) => {
+    const values = customItemValues[category];
+    const name = values.name.trim();
+    const price = Number(values.price);
+    if (
+      !name ||
+      !values.price.trim() ||
+      !Number.isFinite(price) ||
+      price < 0
+    ) {
+      alert(t("dashboard.customItemInvalid"));
+      return;
+    }
+    if (isSavingCustomItem) return;
+    if (userRole === "employee") {
+      appendCustomItemToInvoice(category, name, price);
+      setServiceCatalogError(t("dashboard.customItemCatalogAdminOnly"));
+      return;
+    }
+    if (userRole !== "admin" || !clinicWorkspaceId) {
+      setServiceCatalogError(t("dashboard.customItemCatalogAdminOnly"));
+      return;
+    }
+
+    setIsSavingCustomItem(true);
+    setServiceCatalogError("");
+    try {
+      const savedService = await addCustomItemToCatalog(
+        clinicWorkspaceId,
+        category,
+        name,
+        price,
+      );
+      setClinicServices((services) =>
+        [
+          ...services.filter(
+            (service) =>
+              service.type !== savedService.type ||
+              service.name !== savedService.name,
+          ),
+          savedService,
+        ].sort(
+          (a, b) =>
+            a.type.localeCompare(b.type) || a.name.localeCompare(b.name),
+        ),
+      );
+      appendCustomItemToInvoice(category, name, price, savedService);
+    } catch (error) {
+      console.error(
+        "Unable to save a registration custom item to the catalog.",
+        error,
+      );
+      setServiceCatalogError(t("dashboard.serviceCatalogSaveError"));
+    } finally {
+      setIsSavingCustomItem(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1197,48 +1289,15 @@ const handleSwap = (patientToSwap: Patient) => {
                                     </label>
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        const values =
-                                          customItemValues[catalogType];
-                                        const price = Number(values.price);
-                                        if (
-                                          !values.name.trim() ||
-                                          !values.price.trim() ||
-                                          !Number.isFinite(price) ||
-                                          price < 0
-                                        ) {
-                                          alert(
-                                            t("dashboard.customItemInvalid"),
-                                          );
-                                          return;
-                                        }
-                                        setInvoiceItems((items) => [
-                                          ...items,
-                                          {
-                                            id: crypto.randomUUID(),
-                                            category,
-                                            masterId: null,
-                                            name: values.name.trim(),
-                                            unitPrice: price,
-                                            quantity: 1,
-                                            isCustom: true,
-                                          },
-                                        ]);
-                                        setCustomItemValues((current) => ({
-                                          ...current,
-                                          [catalogType]: {
-                                            name: "",
-                                            price: "",
-                                          },
-                                        }));
-                                        setShowCustomItemForm((current) => ({
-                                          ...current,
-                                          [catalogType]: false,
-                                        }));
-                                      }}
-                                      className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700 sm:col-span-3"
+                                      disabled={isSavingCustomItem}
+                                      onClick={() =>
+                                        void addCustomItemToInvoice(catalogType)
+                                      }
+                                      className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-50 sm:col-span-3"
                                     >
-                                      {t("dashboard.addInvoiceItem")}
+                                      {isSavingCustomItem
+                                        ? t("settings.saving")
+                                        : t("dashboard.addInvoiceItem")}
                                     </button>
                                   </div>
                                 )}

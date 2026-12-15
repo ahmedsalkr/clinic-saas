@@ -130,6 +130,8 @@
   "dashboard.supplyPlaceholder": "اختر مستلزماً أو اكتب اسماً مخصصاً",
   "dashboard.noCatalogResults": "لا توجد نتيجة مطابقة. اطلب من المدير إضافة الخدمة إلى قائمة الأسعار.",
   "dashboard.serviceCatalogLoadError": "تعذر تحميل قائمة الأسعار. تحقق من اتصال الإنترنت أو إعدادات الأسعار.",
+  "dashboard.serviceCatalogSaveError": "تعذر حفظ الصنف في قائمة المركز. حاول مرة أخرى.",
+  "dashboard.customItemCatalogAdminOnly": "أُضيف الصنف إلى فاتورة هذه الحالة فقط. يمكن للمدير حفظه في قائمة المركز للتسجيلات القادمة.",
   "dashboard.consultation": "كشف",
   "dashboard.procedureSutures": "خياطة جرح ٥ غرز",
   "dashboard.procedureAbscess": "إزالة دمل",
