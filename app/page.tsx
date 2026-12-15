@@ -562,6 +562,17 @@ const handleSwap = (patientToSwap: Patient) => {
     "service",
     "supply",
   ];
+  const receiptItems = printData?.items ?? [];
+  const receiptCategoryCount = new Set(
+    receiptItems.map((item) => item.category),
+  ).size;
+  const receiptScale = Math.min(
+    1,
+    90 /
+      (41 +
+        receiptItems.length * 3 +
+        receiptCategoryCount * 2),
+  );
 
   if (profileLoadError) {
     return (
@@ -1496,10 +1507,12 @@ const handleSwap = (patientToSwap: Patient) => {
           <div
             style={{
               border: "1px solid black",
-              padding: "10px",
-              width: "100%",
-              height: "100%",
+              padding: "1.5mm",
+              width: `${100 / receiptScale}%`,
               boxSizing: "border-box",
+              overflow: "hidden",
+              transform: `scale(${receiptScale})`,
+              transformOrigin: direction === "rtl" ? "top right" : "top left",
             }}
           >
             {clinicLogoUrl && (
@@ -1507,9 +1520,9 @@ const handleSwap = (patientToSwap: Patient) => {
                 role="img"
                 aria-label={`${t("dashboard.clinicLogo")} ${clinicName}`}
                 style={{
-                  width: "48px",
-                  height: "48px",
-                  margin: "0 auto 5px",
+                  width: "25px",
+                  height: "25px",
+                  margin: "0 auto 1mm",
                   backgroundImage: `url("${clinicLogoUrl}")`,
                   backgroundPosition: "center",
                   backgroundRepeat: "no-repeat",
@@ -1520,31 +1533,34 @@ const handleSwap = (patientToSwap: Patient) => {
             <h2
               style={{
                 textAlign: "center",
-                margin: "0 0 5px 0",
-                fontSize: "16px",
+                margin: "0 0 1mm",
+                fontSize: "10px",
                 fontWeight: "bold",
+                lineHeight: 1.1,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
               }}
             >
               {clinicName || t("dashboard.printClinic")}
             </h2>
             {clinicPhone && (
-              <p style={{ textAlign: "center", margin: "0 0 5px 0", fontSize: "11px" }}>
+              <p style={{ textAlign: "center", margin: "0 0 0.5mm", fontSize: "7px" }}>
                 {clinicPhone}
               </p>
             )}
             {clinicAddress && (
-              <p style={{ textAlign: "center", margin: "0 0 5px 0", fontSize: "10px" }}>
+              <p style={{ textAlign: "center", margin: "0 0 0.5mm", fontSize: "7px", lineHeight: 1.1 }}>
                 {clinicAddress}
               </p>
             )}
-            <hr style={{ border: "0.5px solid black", margin: "5px 0" }} />
+            <hr style={{ border: "0.5px solid black", margin: "1mm 0" }} />
 
-            <div style={{ fontSize: "12px", lineHeight: "1.6" }}>
-              {/* رقم الدور مع اسم القسم */}
-              <p style={{ margin: "3px 0" }}>
+            <div>
+              <p style={{ margin: "0 0 0.6mm" }}>
                 <strong>{t("dashboard.queueNumber")}:</strong> {printData.queueNumber}{" "}
               </p>
-              <p style={{ margin: "3px 0" }}>
+              <p style={{ margin: "0 0 0.6mm" }}>
                 <strong>{t("dashboard.service")}:</strong>{" "}
                 {printData.items?.length
                   ? t("dashboard.invoiceItems")
@@ -1555,21 +1571,30 @@ const handleSwap = (patientToSwap: Patient) => {
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
-                    margin: "4px 0",
+                    tableLayout: "fixed",
+                    margin: "0.5mm 0",
+                    fontSize: "6.5pt",
+                    lineHeight: 1,
                   }}
                 >
+                  <colgroup>
+                    <col style={{ width: "43%" }} />
+                    <col style={{ width: "12%" }} />
+                    <col style={{ width: "22%" }} />
+                    <col style={{ width: "23%" }} />
+                  </colgroup>
                   <thead>
                     <tr>
-                      <th style={{ textAlign: "right", borderBottom: "1px solid black" }}>
+                      <th style={{ textAlign: "right", borderBottom: "0.5px solid black", fontSize: "6pt", padding: "0 0 0.5mm" }}>
                         {t("dashboard.itemName")}
                       </th>
-                      <th style={{ textAlign: "center", borderBottom: "1px solid black" }}>
+                      <th style={{ textAlign: "center", borderBottom: "0.5px solid black", fontSize: "6pt", padding: "0 0 0.5mm" }}>
                         {t("dashboard.quantity")}
                       </th>
-                      <th style={{ textAlign: "left", borderBottom: "1px solid black" }}>
+                      <th style={{ textAlign: "center", borderBottom: "0.5px solid black", fontSize: "6pt", padding: "0 0 0.5mm" }}>
                         {t("dashboard.unitPrice")}
                       </th>
-                      <th style={{ textAlign: "left", borderBottom: "1px solid black" }}>
+                      <th style={{ textAlign: "left", borderBottom: "0.5px solid black", fontSize: "6pt", padding: "0 0 0.5mm" }}>
                         {t("dashboard.totalPrice")}
                       </th>
                     </tr>
@@ -1586,9 +1611,10 @@ const handleSwap = (patientToSwap: Patient) => {
                             <th
                               colSpan={4}
                               style={{
-                                padding: "4px 0 2px",
+                                padding: "0.7mm 0 0.3mm",
                                 textAlign: "right",
-                                borderBottom: "1px solid black",
+                                borderBottom: "0.5px solid black",
+                                fontSize: "6.5pt",
                               }}
                             >
                               {getInvoiceCategoryLabel(category, t)}
@@ -1596,21 +1622,24 @@ const handleSwap = (patientToSwap: Patient) => {
                           </tr>
                           {categoryItems.map((item) => (
                             <tr key={item.id}>
-                              <td style={{ padding: "2px 0" }}>
+                              <td
+                                style={{
+                                  padding: "0.35mm 0",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
                                 {item.name}
-                                {item.doctorName && (
-                                  <div style={{ fontSize: "10px" }}>
-                                    {t("dashboard.printDoctor")}: {item.doctorName}
-                                  </div>
-                                )}
                               </td>
-                              <td style={{ textAlign: "center" }}>{item.quantity}</td>
-                              <td style={{ textAlign: "left" }}>
-                                {item.unitPrice} {t("common.currency")}
+                              <td style={{ textAlign: "center", padding: "0.35mm 0" }}>
+                                {item.quantity}
                               </td>
-                              <td style={{ textAlign: "left" }}>
+                              <td style={{ textAlign: "center", padding: "0.35mm 0" }}>
+                                {item.unitPrice}
+                              </td>
+                              <td style={{ textAlign: "left", padding: "0.35mm 0" }}>
                                 {calculateServiceTotal(item.quantity, item.unitPrice)}{" "}
-                                {t("common.currency")}
                               </td>
                             </tr>
                           ))}
@@ -1621,63 +1650,90 @@ const handleSwap = (patientToSwap: Patient) => {
                 </table>
               )}
               {printData.procedureDetails && (
-                <p style={{ margin: "3px 0" }}>
+                <p
+                  style={{
+                    margin: "0 0 0.5mm",
+                    fontSize: "6pt",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
                   <strong>{t("dashboard.procedureDetails")}:</strong>{" "}
                   {printData.procedureDetails}
                 </p>
               )}
-              {printData.quantity && printData.quantity > 1 && (
-                <p style={{ margin: "3px 0" }}>
+              {printData.quantity &&
+                printData.quantity > 1 &&
+                !printData.items?.length && (
+                <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
                   <strong>{t("dashboard.quantity")}:</strong> {printData.quantity}
                   {printData.unitPrice !== undefined && (
                     <> × {printData.unitPrice} {t("common.currency")}</>
                   )}
                 </p>
               )}
-              {/* ({printData.category}) */}
-              <p style={{ margin: "3px 0" }}>
-                <strong>{t("dashboard.date")}:</strong> {printData.date}
-              </p>
-              <p style={{ margin: "3px 0" }}>
-                <strong>{t("dashboard.time")}:</strong> {printData.time}
-              </p>
-              <hr style={{ border: "0.5px dashed black", margin: "5px 0" }} />
-              <p style={{ margin: "3px 0" }}>
+              <hr style={{ border: "0.5px dashed black", margin: "0.8mm 0" }} />
+              <p style={{ margin: "0 0 0.5mm" }}>
                 <strong>{t("dashboard.name")}:</strong> {printData.name}
+                {printData.age && (
+                  <>
+                    {" | "}
+                    <strong>{t("dashboard.age")}:</strong> {printData.age}
+                  </>
+                )}
               </p>
-              <p style={{ margin: "3px 0" }}>
-                <strong>{t("dashboard.age")}:</strong> {printData.age}
+              {printData.phone && (
+                <p style={{ margin: "0 0 0.5mm" }}>
+                  <strong>{t("dashboard.phone")}:</strong> {printData.phone}
+                </p>
+              )}
+              <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
+                <strong>{t("dashboard.date")}:</strong> {printData.date}
+                {" | "}
+                <strong>{t("dashboard.time")}:</strong> {printData.time}
               </p>
               {printData.doctorName && (
                 <>
-                  <p style={{ margin: "3px 0" }}>
+                  <p style={{ margin: "0 0 0.5mm" }}>
                     <strong>{t("dashboard.printDoctor")}:</strong> {printData.doctorName}
                   </p>
                   {printData.room && (
-                    <p style={{ margin: "3px 0" }}>
+                    <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
                       <strong>{t("dashboard.roomNumber")}</strong> {printData.room}
                     </p>
                   )}
                 </>
               )}
 
-              <p style={{ margin: "3px 0" }}>
-                <strong>{t("dashboard.price")}:</strong> {printData.price} {t("common.currency")}
+              <p
+                style={{
+                  margin: "0.8mm 0",
+                  padding: "0.7mm",
+                  border: "0.7px solid black",
+                  textAlign: "center",
+                  fontSize: "9pt",
+                  fontWeight: "bold",
+                }}
+              >
+                {t("dashboard.totalPrice")}: {printData.price}{" "}
+                {t("common.currency")}
               </p>
 
               {printData.paymentMethod && (
-                <p style={{ margin: "3px 0" }}>
+                <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
                 <strong>{t("dashboard.printPaymentMethod")}</strong> {translatePaymentMethod(printData.paymentMethod, t)}
                 </p>
                 )}
             </div>
 
-            <hr style={{ border: "0.5px solid black", margin: "5px 0" }} />
+            <hr style={{ border: "0.5px solid black", margin: "0.8mm 0" }} />
             <p
               style={{
                 textAlign: "center",
-                margin: "5px 0 0 0",
-                fontSize: "10px",
+                margin: 0,
+                fontSize: "7px",
+                lineHeight: 1.1,
               }}
             >
               {t("dashboard.recoveryWish")}

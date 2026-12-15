@@ -51,6 +51,12 @@ type MasterCatalogSelection = {
   price: string;
 };
 
+interface CustomServiceFormValues {
+  nameAr: string;
+  nameEn: string;
+  price: string;
+}
+
 const masterCatalogGroups: {
   type: ClinicServiceType;
   titleKey:
@@ -117,9 +123,13 @@ export default function ClinicSettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [serviceClinicId, setServiceClinicId] = useState("");
   const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
-  const [serviceType, setServiceType] = useState<ClinicServiceType>("service");
-  const [serviceName, setServiceName] = useState("");
-  const [servicePrice, setServicePrice] = useState("");
+  const [customServiceForms, setCustomServiceForms] = useState<
+    Record<ClinicServiceType, CustomServiceFormValues>
+  >({
+    service: { nameAr: "", nameEn: "", price: "" },
+    lab: { nameAr: "", nameEn: "", price: "" },
+    supply: { nameAr: "", nameEn: "", price: "" },
+  });
   const [masterSelections, setMasterSelections] = useState<
     Record<string, MasterCatalogSelection>
   >({});
@@ -258,41 +268,108 @@ export default function ClinicSettingsPage() {
     }
   };
 
-  const addClinicService = async (event: React.FormEvent) => {
+  const addCustomClinicService = async (
+    type: ClinicServiceType,
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
     event.preventDefault();
-    const name = serviceName.trim();
-    const defaultPrice = Number(servicePrice);
-    if (!name || !Number.isFinite(defaultPrice) || defaultPrice < 0) {
+    const form = customServiceForms[type];
+    const nameAr = form.nameAr.trim();
+    const nameEn = form.nameEn.trim();
+    const defaultPrice = Number(form.price);
+    if (!nameAr) {
+      setServiceError(t("settings.customItemArabicNameRequired"));
+      setServiceNotice("");
+      return;
+    }
+    if (
+      !form.price.trim() ||
+      !Number.isFinite(defaultPrice) ||
+      defaultPrice < 0
+    ) {
       setServiceError(t("settings.servicePriceInvalid"));
+      setServiceNotice("");
+      return;
+    }
+    if (
+      clinicServices.some(
+        (service) => service.type === type && service.name === nameAr,
+      )
+    ) {
+      setServiceError(t("settings.customItemExists"));
+      setServiceNotice("");
+      return;
+    }
+    if (!serviceClinicId) {
+      setServiceError(t("settings.sessionExpired"));
+      setServiceNotice("");
       return;
     }
 
     setServiceError("");
+    setServiceNotice("");
     setIsSavingServices(true);
-    try {
-      const { data, error } = await getSupabaseClient()
-        .from("clinic_services")
-        .insert({
-          clinic_id: serviceClinicId,
-          type: serviceType,
-          name,
-          default_price: defaultPrice,
-        })
-        .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en")
-        .single();
-      if (error) throw error;
+    const draft: ClinicServiceDraft = {
+      type,
+      name: nameAr,
+      default_price: defaultPrice,
+      master_id: null,
+      name_ar: nameAr,
+      name_en: nameEn || null,
+    };
 
-      const insertedService = parseClinicServices([data], serviceClinicId)[0];
-      if (!insertedService) throw new Error(t("settings.servicePriceSaveError"));
-      const updatedServices = [...clinicServices, insertedService].sort(
+    try {
+      const canSync = navigator.onLine && isSupabaseConfigured();
+      let savedService: ClinicService;
+      if (canSync) {
+        const { data, error } = await getSupabaseClient()
+          .from("clinic_services")
+          .insert({ ...draft, clinic_id: serviceClinicId })
+          .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en")
+          .single();
+        if (error) throw error;
+
+        const insertedService = parseClinicServices([data], serviceClinicId)[0];
+        if (!insertedService) {
+          throw new Error(t("settings.servicePriceSaveError"));
+        }
+        savedService = insertedService;
+        clearQueuedClinicServices(serviceClinicId, [draft]);
+      } else {
+        queueClinicServicesForSync(serviceClinicId, [draft]);
+        const existing = clinicServices.find(
+          (service) => service.type === type && service.name === nameAr,
+        );
+        savedService = {
+          ...draft,
+          id: existing?.id ?? crypto.randomUUID(),
+          clinic_id: serviceClinicId,
+        };
+      }
+
+      const updatedServices = [
+        ...clinicServices.filter(
+          (service) =>
+            service.type !== savedService.type ||
+            service.name !== savedService.name,
+        ),
+        savedService,
+      ].sort(
         (a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name),
       );
       setClinicServices(updatedServices);
       cacheClinicServices(serviceClinicId, updatedServices);
-      setServiceName("");
-      setServicePrice("");
+      setCustomServiceForms((current) => ({
+        ...current,
+        [type]: { nameAr: "", nameEn: "", price: "" },
+      }));
+      setServiceNotice(
+        canSync
+          ? t("settings.customItemSaved")
+          : t("settings.customItemOfflineSaved"),
+      );
     } catch (error) {
-      console.error("Unable to add a clinic service price.", error);
+      console.error("Unable to add a custom clinic catalog item.", error);
       setServiceError(
         error instanceof Error ? error.message : t("settings.servicePriceSaveError"),
       );
@@ -666,6 +743,86 @@ export default function ClinicSettingsPage() {
                     );
                   })}
                 </div>
+                <form
+                  onSubmit={(event) =>
+                    void addCustomClinicService(group.type, event)
+                  }
+                  className="space-y-3 border-t border-gray-200 p-3"
+                >
+                  <h4 className="font-semibold">
+                    {t("settings.customServiceTitle")}
+                  </h4>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="text-sm font-semibold">
+                      {t("settings.customItemNameAr")}
+                      <input
+                        required
+                        maxLength={120}
+                        dir="rtl"
+                        value={customServiceForms[group.type].nameAr}
+                        onChange={(event) => {
+                          const nameAr = event.target.value;
+                          setCustomServiceForms((current) => ({
+                            ...current,
+                            [group.type]: {
+                              ...current[group.type],
+                              nameAr,
+                            },
+                          }));
+                        }}
+                        className="mt-1 w-full rounded-lg border p-2 font-normal"
+                      />
+                    </label>
+                    <label className="text-sm font-semibold">
+                      {t("settings.customItemNameEn")}
+                      <input
+                        maxLength={120}
+                        dir="ltr"
+                        value={customServiceForms[group.type].nameEn}
+                        onChange={(event) => {
+                          const nameEn = event.target.value;
+                          setCustomServiceForms((current) => ({
+                            ...current,
+                            [group.type]: {
+                              ...current[group.type],
+                              nameEn,
+                            },
+                          }));
+                        }}
+                        className="mt-1 w-full rounded-lg border p-2 font-normal"
+                      />
+                    </label>
+                    <label className="text-sm font-semibold">
+                      {t("settings.serviceUnitPrice")}
+                      <input
+                        required
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={customServiceForms[group.type].price}
+                        onChange={(event) => {
+                          const price = event.target.value;
+                          setCustomServiceForms((current) => ({
+                            ...current,
+                            [group.type]: {
+                              ...current[group.type],
+                              price,
+                            },
+                          }));
+                        }}
+                        className="mt-1 w-full rounded-lg border p-2 font-normal"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    disabled={isSavingServices}
+                    className="w-full rounded-lg bg-blue-700 px-4 py-2 font-bold text-white disabled:opacity-50"
+                  >
+                    {isSavingServices
+                      ? t("settings.saving")
+                      : t("settings.addCustomItem")}
+                  </button>
+                </form>
               </details>
             ))}
             <button
@@ -684,58 +841,6 @@ export default function ClinicSettingsPage() {
                 : t("settings.masterCatalogSaveAll")}
             </button>
           </div>
-          <h3 className="pt-2 text-lg font-bold">
-            {t("settings.customServiceTitle")}
-          </h3>
-          <form
-            onSubmit={addClinicService}
-            className="grid grid-cols-1 gap-3 sm:grid-cols-4"
-          >
-            <label>
-              <span className="mb-1 block font-semibold">{t("settings.servicePriceType")}</span>
-              <select
-                value={serviceType}
-                onChange={(event) => {
-                  if (isClinicServiceType(event.target.value)) {
-                    setServiceType(event.target.value);
-                  }
-                }}
-                className="w-full rounded-lg border p-2"
-              >
-                <option value="service">{t("dashboard.services")}</option>
-                <option value="lab">{t("dashboard.lab")}</option>
-                <option value="supply">{t("dashboard.supplies")}</option>
-              </select>
-            </label>
-            <label className="sm:col-span-2">
-              <span className="mb-1 block font-semibold">{t("settings.serviceName")}</span>
-              <input
-                required
-                maxLength={120}
-                value={serviceName}
-                onChange={(event) => setServiceName(event.target.value)}
-                className="w-full rounded-lg border p-2"
-              />
-            </label>
-            <label>
-              <span className="mb-1 block font-semibold">{t("settings.serviceUnitPrice")}</span>
-              <input
-                required
-                type="number"
-                min="0"
-                step="0.01"
-                value={servicePrice}
-                onChange={(event) => setServicePrice(event.target.value)}
-                className="w-full rounded-lg border p-2"
-              />
-            </label>
-            <button
-              disabled={isSavingServices}
-              className="rounded-lg bg-blue-700 px-4 py-2 font-bold text-white disabled:opacity-50 sm:col-span-4"
-            >
-              {t("settings.addServicePrice")}
-            </button>
-          </form>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-start">
               <thead>
@@ -787,7 +892,11 @@ export default function ClinicSettingsPage() {
                             const name = event.target.value;
                             setClinicServices((items) =>
                               items.map((item) =>
-                                item.id === service.id ? { ...item, name } : item,
+                                item.id === service.id
+                                  ? language === "ar"
+                                    ? { ...item, name, name_ar: name }
+                                    : { ...item, name_en: name }
+                                  : item,
                               ),
                             );
                           }}

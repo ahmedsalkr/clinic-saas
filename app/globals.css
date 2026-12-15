@@ -54,39 +54,52 @@ body {
 /* إعدادات الطباعة */
 @media print {
   @page {
-    size: 95mm 95mm; /* العرض والارتفاع */
-    margin: 0; /* إزالة الهوامش */
+    size: 95mm 95mm;
+    margin: 0;
+  }
+
+  html,
+  body {
+    width: 95mm;
+    height: 95mm;
+    margin: 0;
+    overflow: hidden;
   }
 
   body {
-    margin: 0;
     padding: 0;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
-  /* إخفاء كل شيء في الصفحة */
   body * {
     visibility: hidden;
   }
 
-  /* إظهار منطقة الطباعة فقط */
   .print-area,
   .print-area * {
     visibility: visible;
   }
 
-  /* تثبيت منطقة الطباعة في أعلى الصفحة */
   .print-area {
-    position: absolute;
+    position: fixed;
     left: 0;
     top: 0;
     width: 95mm;
     height: 95mm;
     padding: 2mm;
+    box-sizing: border-box;
+    overflow: hidden;
     font-family: Arial, sans-serif;
+    font-size: 8pt;
+    line-height: 1.2;
     background-color: white !important; /* خلفية بيضاء */
     color: black !important; /* نص أسود */
+  }
+
+  .print-area,
+  .print-area * {
+    box-sizing: border-box;
   }
 }
 
