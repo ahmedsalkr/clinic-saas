@@ -1565,238 +1565,304 @@ const handleSwap = (patientToSwap: Patient) => {
         {printData && (
           <div
             style={{
-              border: "1px solid black",
-              padding: "1.5mm",
               width: `${100 / receiptScale}%`,
+              minHeight: `${91 / receiptScale}mm`,
+              padding: "1.5mm",
+              border: "0.5px solid black",
               boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
               overflow: "hidden",
               transform: `scale(${receiptScale})`,
               transformOrigin: direction === "rtl" ? "top right" : "top left",
             }}
           >
-            {clinicLogoUrl && (
+            <header
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "2mm",
+                minWidth: 0,
+              }}
+            >
+              {clinicLogoUrl && (
               <div
                 role="img"
                 aria-label={`${t("dashboard.clinicLogo")} ${clinicName}`}
                 style={{
-                  width: "25px",
-                  height: "25px",
-                  margin: "0 auto 1mm",
+                  flex: "0 0 24px",
+                  width: "24px",
+                  height: "24px",
                   backgroundImage: `url("${clinicLogoUrl}")`,
                   backgroundPosition: "center",
                   backgroundRepeat: "no-repeat",
                   backgroundSize: "contain",
                 }}
               />
-            )}
-            <h2
-              style={{
-                textAlign: "center",
-                margin: "0 0 1mm",
-                fontSize: "10px",
-                fontWeight: "bold",
-                lineHeight: 1.1,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {clinicName || t("dashboard.printClinic")}
-            </h2>
-            {clinicPhone && (
-              <p style={{ textAlign: "center", margin: "0 0 0.5mm", fontSize: "7px" }}>
-                {clinicPhone}
-              </p>
-            )}
-            {clinicAddress && (
-              <p style={{ textAlign: "center", margin: "0 0 0.5mm", fontSize: "7px", lineHeight: 1.1 }}>
-                {clinicAddress}
-              </p>
-            )}
-            <hr style={{ border: "0.5px solid black", margin: "1mm 0" }} />
-
-            <div>
-              <p style={{ margin: "0 0 0.6mm" }}>
-                <strong>{t("dashboard.queueNumber")}:</strong> {printData.queueNumber}{" "}
-              </p>
-              <p style={{ margin: "0 0 0.6mm" }}>
-                <strong>{t("dashboard.service")}:</strong>{" "}
-                {printData.items?.length
-                  ? t("dashboard.invoiceItems")
-                  : translateServiceLabel(printData.service, language, t)}
-              </p>
-              {printData.items && printData.items.length > 0 && (
-                <table
-                  style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    tableLayout: "fixed",
-                    margin: "0.5mm 0",
-                    fontSize: "6.5pt",
-                    lineHeight: 1,
-                  }}
-                >
-                  <colgroup>
-                    <col style={{ width: "43%" }} />
-                    <col style={{ width: "12%" }} />
-                    <col style={{ width: "22%" }} />
-                    <col style={{ width: "23%" }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th style={{ textAlign: "right", borderBottom: "0.5px solid black", fontSize: "6pt", padding: "0 0 0.5mm" }}>
-                        {t("dashboard.itemName")}
-                      </th>
-                      <th style={{ textAlign: "center", borderBottom: "0.5px solid black", fontSize: "6pt", padding: "0 0 0.5mm" }}>
-                        {t("dashboard.quantity")}
-                      </th>
-                      <th style={{ textAlign: "center", borderBottom: "0.5px solid black", fontSize: "6pt", padding: "0 0 0.5mm" }}>
-                        {t("dashboard.unitPrice")}
-                      </th>
-                      <th style={{ textAlign: "left", borderBottom: "0.5px solid black", fontSize: "6pt", padding: "0 0 0.5mm" }}>
-                        {t("dashboard.totalPrice")}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {serviceCategories.map((category) => {
-                      const categoryItems = printData.items!.filter(
-                        (item) => item.category === category,
-                      );
-                      if (categoryItems.length === 0) return null;
-                      return (
-                        <Fragment key={category}>
-                          <tr key={`${category}-heading`}>
-                            <th
-                              colSpan={4}
-                              style={{
-                                padding: "0.7mm 0 0.3mm",
-                                textAlign: "right",
-                                borderBottom: "0.5px solid black",
-                                fontSize: "6.5pt",
-                              }}
-                            >
-                              {getInvoiceCategoryLabel(category, t)}
-                            </th>
-                          </tr>
-                          {categoryItems.map((item) => (
-                            <tr key={item.id}>
-                              <td
-                                style={{
-                                  padding: "0.35mm 0",
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                {item.name}
-                              </td>
-                              <td style={{ textAlign: "center", padding: "0.35mm 0" }}>
-                                {item.quantity}
-                              </td>
-                              <td style={{ textAlign: "center", padding: "0.35mm 0" }}>
-                                {item.unitPrice}
-                              </td>
-                              <td style={{ textAlign: "left", padding: "0.35mm 0" }}>
-                                {calculateServiceTotal(item.quantity, item.unitPrice)}{" "}
-                              </td>
-                            </tr>
-                          ))}
-                        </Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
               )}
-              {printData.procedureDetails && (
-                <p
+              <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                <h2
                   style={{
-                    margin: "0 0 0.5mm",
-                    fontSize: "6pt",
+                    margin: 0,
+                    fontSize: "11pt",
+                    fontWeight: "bold",
+                    lineHeight: 1.05,
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
                   }}
                 >
-                  <strong>{t("dashboard.procedureDetails")}:</strong>{" "}
-                  {printData.procedureDetails}
-                </p>
-              )}
-              {printData.quantity &&
-                printData.quantity > 1 &&
-                !printData.items?.length && (
-                <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
-                  <strong>{t("dashboard.quantity")}:</strong> {printData.quantity}
-                  {printData.unitPrice !== undefined && (
-                    <> × {printData.unitPrice} {t("common.currency")}</>
-                  )}
-                </p>
-              )}
-              <hr style={{ border: "0.5px dashed black", margin: "0.8mm 0" }} />
-              <p style={{ margin: "0 0 0.5mm" }}>
-                <strong>{t("dashboard.name")}:</strong> {printData.name}
-                {printData.age && (
-                  <>
-                    {" | "}
-                    <strong>{t("dashboard.age")}:</strong> {printData.age}
-                  </>
+                  {clinicName || t("dashboard.printClinic")}
+                </h2>
+                {(clinicPhone || clinicAddress) && (
+                  <p
+                    style={{
+                      display: "flex",
+                      gap: "2mm",
+                      margin: "0.6mm 0 0",
+                      fontSize: "7pt",
+                      lineHeight: 1.1,
+                      overflow: "hidden",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {clinicPhone && <span>{clinicPhone}</span>}
+                    {clinicAddress && (
+                      <span
+                        style={{
+                          minWidth: 0,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {clinicAddress}
+                      </span>
+                    )}
+                  </p>
                 )}
-              </p>
-              {printData.phone && (
-                <p style={{ margin: "0 0 0.5mm" }}>
-                  <strong>{t("dashboard.phone")}:</strong> {printData.phone}
-                </p>
-              )}
-              <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
+              </div>
+            </header>
+            <hr style={{ border: 0, borderTop: "0.5px solid black", margin: "1mm 0" }} />
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "2mm",
+                marginBottom: "1mm",
+                fontSize: "7pt",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <span>
+                <strong>{t("dashboard.queueNumber")}:</strong>{" "}
+                {printData.queueNumber}
+              </span>
+              <span>
                 <strong>{t("dashboard.date")}:</strong> {printData.date}
                 {" | "}
                 <strong>{t("dashboard.time")}:</strong> {printData.time}
-              </p>
-              {printData.doctorName && (
-                <>
-                  <p style={{ margin: "0 0 0.5mm" }}>
-                    <strong>{t("dashboard.printDoctor")}:</strong> {printData.doctorName}
-                  </p>
-                  {printData.room && (
-                    <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
-                      <strong>{t("dashboard.roomNumber")}</strong> {printData.room}
-                    </p>
-                  )}
-                </>
-              )}
-
-              <p
-                style={{
-                  margin: "0.8mm 0",
-                  padding: "0.7mm",
-                  border: "0.7px solid black",
-                  textAlign: "center",
-                  fontSize: "9pt",
-                  fontWeight: "bold",
-                }}
-              >
-                {t("dashboard.totalPrice")}: {printData.price}{" "}
-                {t("common.currency")}
-              </p>
-
-              {printData.paymentMethod && (
-                <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
-                <strong>{t("dashboard.printPaymentMethod")}</strong> {translatePaymentMethod(printData.paymentMethod, t)}
-                </p>
-                )}
+              </span>
             </div>
-
-            <hr style={{ border: "0.5px solid black", margin: "0.8mm 0" }} />
-            <p
+            <div
               style={{
-                textAlign: "center",
-                margin: 0,
-                fontSize: "7px",
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                columnGap: "2mm",
+                rowGap: "0.6mm",
+                marginBottom: "1mm",
+                fontSize: "7pt",
                 lineHeight: 1.1,
               }}
             >
-              {t("dashboard.recoveryWish")}
-            </p>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <strong>{t("dashboard.name")}:</strong> {printData.name}
+              </span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <strong>{t("dashboard.phone")}:</strong> {printData.phone || "—"}
+              </span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <strong>{t("dashboard.age")}:</strong> {printData.age || "—"}
+              </span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <strong>{t("dashboard.printDoctor")}:</strong>{" "}
+                {printData.doctorName || "—"}
+              </span>
+              {printData.room && (
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <strong>{t("dashboard.roomNumber")}</strong> {printData.room}
+                </span>
+              )}
+            </div>
+            <hr style={{ border: 0, borderTop: "0.5px solid black", margin: "0 0 1mm" }} />
+
+            <div style={{ fontSize: "7pt", fontWeight: "bold", marginBottom: "0.5mm" }}>
+              {printData.items?.length
+                ? t("dashboard.invoiceItems")
+                : translateServiceLabel(printData.service, language, t)}
+            </div>
+            {printData.items && printData.items.length > 0 && (
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  tableLayout: "fixed",
+                  margin: 0,
+                  fontSize: "6.5pt",
+                  lineHeight: 1,
+                }}
+              >
+                <colgroup>
+                  <col style={{ width: "42%" }} />
+                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "23%" }} />
+                  <col style={{ width: "23%" }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "start", border: "0.5px solid black", padding: "0.5mm" }}>
+                      {t("dashboard.itemName")}
+                    </th>
+                    <th style={{ textAlign: "center", border: "0.5px solid black", padding: "0.5mm", fontSize: "6pt" }}>
+                      {t("dashboard.quantity")}
+                    </th>
+                    <th style={{ textAlign: direction === "rtl" ? "right" : "left", border: "0.5px solid black", padding: "0.5mm", fontSize: "6pt" }}>
+                      {t("dashboard.unitPrice")}
+                    </th>
+                    <th style={{ textAlign: direction === "rtl" ? "right" : "left", border: "0.5px solid black", padding: "0.5mm", fontSize: "6pt" }}>
+                      {t("dashboard.totalPrice")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {serviceCategories.map((category) => {
+                    const categoryItems = printData.items!.filter(
+                      (item) => item.category === category,
+                    );
+                    if (categoryItems.length === 0) return null;
+                    return (
+                      <Fragment key={category}>
+                        <tr>
+                          <th
+                            colSpan={4}
+                            style={{
+                              padding: "0.6mm 0.5mm 0.3mm",
+                              textAlign: "start",
+                              border: "0.5px solid black",
+                              fontSize: "6.5pt",
+                            }}
+                          >
+                            {getInvoiceCategoryLabel(category, t)}
+                          </th>
+                        </tr>
+                        {categoryItems.map((item) => (
+                          <tr key={item.id}>
+                            <td
+                              title={item.name}
+                              style={{
+                                padding: "0.45mm 0.5mm",
+                                border: "0.5px solid #777",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {item.name}
+                            </td>
+                            <td
+                              style={{
+                                textAlign: "center",
+                                padding: "0.45mm 0.5mm",
+                                border: "0.5px solid #777",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {item.quantity}
+                            </td>
+                            <td
+                              style={{
+                                textAlign: direction === "rtl" ? "right" : "left",
+                                padding: "0.45mm 0.5mm",
+                                border: "0.5px solid #777",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {item.unitPrice}
+                            </td>
+                            <td
+                              style={{
+                                textAlign: direction === "rtl" ? "right" : "left",
+                                padding: "0.45mm 0.5mm",
+                                border: "0.5px solid #777",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {calculateServiceTotal(item.quantity, item.unitPrice)}
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+            {printData.procedureDetails && (
+              <p
+                style={{
+                  margin: "0.7mm 0 0",
+                  fontSize: "6pt",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <strong>{t("dashboard.procedureDetails")}:</strong>{" "}
+                {printData.procedureDetails}
+              </p>
+            )}
+            {printData.quantity && printData.quantity > 1 && !printData.items?.length && (
+              <p style={{ margin: "0.5mm 0", fontSize: "7pt" }}>
+                <strong>{t("dashboard.quantity")}:</strong> {printData.quantity}
+                {printData.unitPrice !== undefined && (
+                  <> × {printData.unitPrice} {t("common.currency")}</>
+                )}
+              </p>
+            )}
+            <footer style={{ marginTop: "auto", paddingTop: "1mm" }}>
+              {printData.paymentMethod && (
+                <p style={{ margin: "0 0 0.7mm", fontSize: "7pt" }}>
+                  <strong>{t("dashboard.printPaymentMethod")}</strong>{" "}
+                  {translatePaymentMethod(printData.paymentMethod, t)}
+                </p>
+              )}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  borderTop: "1px solid black",
+                  paddingTop: "1mm",
+                  fontSize: "10pt",
+                  fontWeight: "bold",
+                }}
+              >
+                <span>{t("dashboard.totalPrice")}</span>
+                <span>
+                  {printData.price} {t("common.currency")}
+                </span>
+              </div>
+              <p
+                style={{
+                  textAlign: "center",
+                  margin: "1mm 0 0",
+                  fontSize: "6.5pt",
+                  lineHeight: 1.1,
+                }}
+              >
+                {t("dashboard.recoveryWish")}
+              </p>
+            </footer>
           </div>
         )}
       </div>
