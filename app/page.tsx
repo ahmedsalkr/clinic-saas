@@ -39,7 +39,7 @@ import {
   medicalSupplies,
 } from "@/lib/medical-data";
 import { masterServices } from "@/lib/master-catalog";
-import { getLocalDateString } from "@/lib/utils";
+import { formatQueueNumber, getLocalDateString } from "@/lib/utils";
 
 type InvoiceCategory =
   | "consultation"
@@ -1514,7 +1514,7 @@ const handleSwap = (patientToSwap: Patient) => {
                   {filteredPatients.map((p, idx) => (
                     <tr key={idx} className="hover:bg-gray-50">
                       <td className="p-3 border-b font-bold text-blue-600">
-                        #{p.queueNumber}
+                        #{formatQueueNumber(p.queueNumber)}
                       </td>
                       <td className="p-3 border-b">{p.name}</td>
                       <td className="p-3 border-b">
@@ -1656,7 +1656,7 @@ const handleSwap = (patientToSwap: Patient) => {
             >
               <span>
                 <strong>{t("dashboard.queueNumber")}:</strong>{" "}
-                {printData.queueNumber}
+                {formatQueueNumber(printData.queueNumber)}
               </span>
               <span>
                 <strong>{t("dashboard.date")}:</strong> {printData.date}

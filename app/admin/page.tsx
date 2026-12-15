@@ -11,6 +11,7 @@ import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 import { labTests, medicalSupplies } from "@/lib/medical-data";
+import { formatQueueNumber } from "@/lib/utils";
 
 interface Expense {
   id: string;
@@ -312,7 +313,7 @@ export default function AdminDashboard() {
                               .map((p, i) => (
                                 <li key={i} className="flex justify-between border-b border-gray-200 dark:border-gray-700 pb-1">
                                   <span className="dark:text-gray-300">
-                                    {p.name} ({t("dashboard.queueNumber")} #{p.queueNumber}) - {displayService(p.service)}
+                                    {p.name} ({t("dashboard.queueNumber")} #{formatQueueNumber(p.queueNumber)}) - {displayService(p.service)}
                                     {p.procedureDetails
                                       ? ` - ${p.procedureDetails}`
                                       : ""}

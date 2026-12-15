@@ -25,3 +25,8 @@ export function getLocalDateString(
 
   return `${year.padStart(4, "0")}-${month}-${day}`;
 }
+
+export function formatQueueNumber(queueNumber: number | string): string {
+  const numericSegments = String(queueNumber).match(/\d+/g);
+  return numericSegments?.[numericSegments.length - 1] ?? "0";
+}
