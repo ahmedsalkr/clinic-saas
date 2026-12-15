@@ -11,7 +11,6 @@ import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 import { labTests, medicalSupplies } from "@/lib/medical-data";
-import { formatQueueNumber } from "@/lib/utils";
 
 interface Expense {
   id: string;
@@ -25,6 +24,22 @@ interface Expense {
   paymentMethod?: string;
 }
 
+type RevenueCategory =
+  | "consultation"
+  | "emergency"
+  | "lab"
+  | "service"
+  | "supply";
+
+interface RevenueInvoiceItem {
+  category?: string;
+  name?: string;
+  doctorName?: string;
+  quantity?: number;
+  unitPrice?: number;
+  totalPrice?: number;
+}
+
 interface Patient {
   id: string;
   name: string;
@@ -32,6 +47,10 @@ interface Patient {
   age: string;
   service: string;
   price: string | number;
+  totalPrice?: string | number;
+  quantity?: number;
+  unitPrice?: number;
+  items?: RevenueInvoiceItem[];
   queueNumber: number | string;
   date: string;
   time: string;
@@ -41,6 +60,58 @@ interface Patient {
   room?: string;
   category?: string;
   paymentMethod?: string;
+}
+
+const revenueCategoryAliases: Record<string, RevenueCategory> = {
+  consultation: "consultation",
+  consultations: "consultation",
+  emergency: "emergency",
+  lab: "lab",
+  labs: "lab",
+  laboratory: "lab",
+  radiology: "lab",
+  service: "service",
+  services: "service",
+  procedure: "service",
+  procedures: "service",
+  supply: "supply",
+  supplies: "supply",
+  "كشوفات": "consultation",
+  "كشف": "consultation",
+  "طوارئ": "emergency",
+  "معمل": "lab",
+  "معمل وأشعة": "lab",
+  "خدمات": "service",
+  "مستلزمات": "supply",
+};
+
+function getRevenueCategory(value: unknown): RevenueCategory | null {
+  if (typeof value !== "string") return null;
+  return revenueCategoryAliases[value.trim().toLowerCase()] ?? null;
+}
+
+function getLegacyPatientCategory(patient: Patient): RevenueCategory {
+  const explicitCategory = getRevenueCategory(patient.category);
+  if (explicitCategory) return explicitCategory;
+
+  const service = patient.service.trim();
+  const serviceCategory = getRevenueCategory(service);
+  if (serviceCategory) return serviceCategory;
+  if (/^(كشف|consultation)(?:\s|$|-)/i.test(service)) return "consultation";
+  if (/^(طوارئ|emergency)(?:\s|$|-)/i.test(service)) return "emergency";
+  if (/^(معمل|lab|laboratory|radiology)(?:\s|$|-)/i.test(service)) {
+    return "lab";
+  }
+  if (/^(مستلزمات|supply|supplies)(?:\s|$|-)/i.test(service)) return "supply";
+  if (labTests.some((item) => item.ar === service || item.en === service)) {
+    return "lab";
+  }
+  if (
+    medicalSupplies.some((item) => item.ar === service || item.en === service)
+  ) {
+    return "supply";
+  }
+  return "service";
 }
 
 export default function AdminDashboard() {
@@ -54,7 +125,6 @@ export default function AdminDashboard() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   
   const [patientsList, setPatientsList] = useState<Patient[]>([]);
-  const [expandedRow, setExpandedRow] = useState<string | null>(null);
 
   // حالات إدخال المصروفات
   const [expenseType, setExpenseType] = useState("موظف");
@@ -147,22 +217,125 @@ export default function AdminDashboard() {
     return pDate >= startDate && pDate <= endDate;
   });
 
-  // تجميع إيرادات الأطباء والخدمات
-  const doctorRevenues: { [key: string]: number } = {};
-  
   const myPatientsForRevenue = role === "admin" 
     ? filteredPatients 
     : filteredPatients.filter((p) => p.addedBy === userName);
 
-  myPatientsForRevenue.forEach((p) => {
-    const key = p.doctorName ? p.doctorName : p.service; 
-    if (key && Number(p.price) > 0) {
-      if (!doctorRevenues[key]) {
-        doctorRevenues[key] = 0;
-      }
-      doctorRevenues[key] += Number(p.price);
+  const categoryIds: RevenueCategory[] = [
+    "consultation",
+    "emergency",
+    "lab",
+    "service",
+    "supply",
+  ];
+  const categoryRevenue: Record<
+    RevenueCategory,
+    Map<string, { name: string; quantity: number; total: number }>
+  > = {
+    consultation: new Map(),
+    emergency: new Map(),
+    lab: new Map(),
+    service: new Map(),
+    supply: new Map(),
+  };
+  const categoryTotals: Record<RevenueCategory, number> = {
+    consultation: 0,
+    emergency: 0,
+    lab: 0,
+    service: 0,
+    supply: 0,
+  };
+  const addRevenueBreakdown = (
+    category: RevenueCategory,
+    name: string,
+    quantity: number,
+    total: number,
+  ) => {
+    const existing = categoryRevenue[category].get(name);
+    if (existing) {
+      existing.quantity += quantity;
+      existing.total += total;
+    } else {
+      categoryRevenue[category].set(name, { name, quantity, total });
+    }
+    categoryTotals[category] += total;
+  };
+
+  myPatientsForRevenue.forEach((patient) => {
+    const patientTotal = Number(patient.price);
+    if (
+      patient.service === "تم الاسترجاع" ||
+      !Number.isFinite(patientTotal) ||
+      patientTotal <= 0
+    ) {
+      return;
+    }
+
+    const invoiceItems = Array.isArray(patient.items) ? patient.items : [];
+    if (invoiceItems.length > 0) {
+      invoiceItems.forEach((item) => {
+        const category =
+          getRevenueCategory(item.category) ??
+          getLegacyPatientCategory(patient);
+        const quantityValue = Number(item.quantity);
+        const quantity =
+          Number.isFinite(quantityValue) && quantityValue > 0
+            ? quantityValue
+            : 1;
+        const unitPrice = Number(item.unitPrice);
+        const explicitTotal = Number(item.totalPrice);
+        const total =
+          Number.isFinite(explicitTotal) && explicitTotal > 0
+            ? explicitTotal
+            : Number.isFinite(unitPrice)
+              ? unitPrice * quantity
+              : 0;
+        if (total <= 0) return;
+
+        const itemName =
+          typeof item.name === "string" && item.name.trim()
+            ? item.name.trim()
+            : patient.service;
+        const name =
+          item.doctorName && !itemName.includes(item.doctorName)
+            ? `${itemName} - ${item.doctorName}`
+            : itemName;
+        addRevenueBreakdown(category, name, quantity, total);
+      });
+      return;
+    }
+
+    const quantityValue = Number(patient.quantity);
+    const quantity =
+      Number.isFinite(quantityValue) && quantityValue > 0
+        ? quantityValue
+        : 1;
+    const unitPrice = Number(patient.unitPrice);
+    const explicitTotal = Number(patient.totalPrice);
+    const total =
+      Number.isFinite(explicitTotal) && explicitTotal > 0
+        ? explicitTotal
+        : Number.isFinite(unitPrice) && unitPrice > 0
+          ? unitPrice * quantity
+          : patientTotal;
+    const name = patient.doctorName || patient.service;
+    if (name && total > 0) {
+      addRevenueBreakdown(
+        getLegacyPatientCategory(patient),
+        name,
+        quantity,
+        total,
+      );
     }
   });
+
+  const revenueCategoryLabels: Record<RevenueCategory, string> = {
+    consultation: t("dashboard.categoryConsultations"),
+    emergency: t("dashboard.categoryEmergency"),
+    lab: t("dashboard.categoryLabsRadiology"),
+    service: t("dashboard.categoryServices"),
+    supply: t("dashboard.categorySupplies"),
+  };
   
   // إيرادات الموظف الحالي
   const myRevenue = filteredPatients
@@ -209,21 +382,6 @@ export default function AdminDashboard() {
     };
     return labels[type] ?? type;
   };
-  const displayService = (service: string) => {
-    if (language === "ar") return service;
-    if (service === "طوارئ") return t("dashboard.emergency");
-    if (service === "معمل") return t("dashboard.lab");
-    if (service === "مستلزمات") return t("dashboard.supplies");
-    if (service === "تم الاسترجاع") return t("dashboard.refunded");
-    if (service.startsWith("كشف ")) {
-      return `${t("dashboard.consultation")} ${service.slice(4)}`;
-    }
-    return (
-      [...labTests, ...medicalSupplies].find((item) => item.ar === service)?.en ??
-      service
-    );
-  };
-
   if (!role) {
     if (!profileError) return null;
     return (
@@ -274,68 +432,81 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        {/* جدول إيرادات الأطباء والخدمات */}
+        {/* إيرادات المركز حسب الفئة */}
         <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md mb-6">
           <h2 className="text-xl font-bold mb-4 text-blue-600 dark:text-blue-400">
             {role === "admin" ? t("admin.centerRevenue") : t("admin.myRevenueDetails")}
           </h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-start">
-              <thead>
-                <tr className="bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-white">
-                  <th className="p-3 border-b dark:border-gray-600">{t("admin.doctorService")}</th>
-                  <th className="p-3 border-b dark:border-gray-600">{t("admin.totalCollected")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.entries(doctorRevenues).map(([name, amount], idx) => (
-                  <React.Fragment key={idx}>
-                    <tr 
-                      onClick={() => setExpandedRow(expandedRow === name ? null : name)}
-                      className="hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer transition-colors border-b dark:border-gray-600"
-                    >
-                      <td className="p-3 font-bold dark:text-gray-200 flex items-center justify-between">
-                        <span>{name}</span>
-                        <span className="text-xs text-blue-500">{expandedRow === name ? t("admin.hide") : t("admin.details")}</span>
-                      </td>
-                      <td className="p-3 text-green-600 dark:text-green-400 font-bold">
-                        {amount} {t("common.currency")}
-                      </td>
-                    </tr>
+          <div className="space-y-3">
+            {categoryIds.map((category) => {
+              const rows = Array.from(categoryRevenue[category].values()).sort(
+                (a, b) => a.name.localeCompare(b.name, language),
+              );
 
-                    {expandedRow === name && (
-                      <tr className="bg-blue-50 dark:bg-gray-900/50">
-                        <td colSpan={2} className="p-4">
-                          <p className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">{t("admin.patientDetails")}</p>
-                          <ul className="space-y-1 text-sm">
-                            {myPatientsForRevenue
-                              .filter(p => (p.doctorName === name || (!p.doctorName && p.service === name)) && Number(p.price) > 0)
-                              .map((p, i) => (
-                                <li key={i} className="flex justify-between border-b border-gray-200 dark:border-gray-700 pb-1">
-                                  <span className="dark:text-gray-300">
-                                    {p.name} ({t("dashboard.queueNumber")} #{formatQueueNumber(p.queueNumber)}) - {displayService(p.service)}
-                                    {p.procedureDetails
-                                      ? ` - ${p.procedureDetails}`
-                                      : ""}
-                                  </span>
-                                  <span className="text-green-600 dark:text-green-400">{p.price} {t("common.currency")}</span>
-                                </li>
-                              ))}
-                          </ul>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                ))}
-                {Object.keys(doctorRevenues).length === 0 && (
-                  <tr>
-                    <td colSpan={2} className="text-center p-4 text-gray-500">
-                      {t("admin.noRevenue")}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+              return (
+                <details
+                  key={category}
+                  className="group rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl p-4 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    <span className="flex items-center gap-3 font-bold text-gray-800 dark:text-gray-100">
+                      <span
+                        aria-hidden="true"
+                        className="transition-transform group-open:rotate-180"
+                      >
+                        ⌄
+                      </span>
+                      {revenueCategoryLabels[category]}
+                    </span>
+                    <span className="text-sm font-bold text-green-700 dark:text-green-400">
+                      {t("admin.totalCollected")}: {categoryTotals[category]}{" "}
+                      {t("common.currency")}
+                    </span>
+                  </summary>
+                  <div className="overflow-x-auto border-t border-gray-200 dark:border-gray-700">
+                    <table className="w-full text-start">
+                      <thead>
+                        <tr className="bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-white">
+                          <th className="p-3">
+                            {t("admin.doctorService")}
+                          </th>
+                          <th className="p-3">{t("dashboard.quantity")}</th>
+                          <th className="p-3">{t("dashboard.totalPrice")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((row) => (
+                          <tr
+                            key={row.name}
+                            className="border-t border-gray-200 dark:border-gray-700"
+                          >
+                            <td className="p-3 font-medium text-gray-800 dark:text-gray-200">
+                              {row.name}
+                            </td>
+                            <td className="p-3 text-gray-700 dark:text-gray-300">
+                              {row.quantity}
+                            </td>
+                            <td className="p-3 font-bold text-green-700 dark:text-green-400">
+                              {row.total} {t("common.currency")}
+                            </td>
+                          </tr>
+                        ))}
+                        {rows.length === 0 && (
+                          <tr>
+                            <td
+                              colSpan={3}
+                              className="p-4 text-center text-gray-500"
+                            >
+                              {t("admin.noRevenue")}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              );
+            })}
           </div>
         </div>
 
