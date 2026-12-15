@@ -177,15 +177,41 @@ export default function Home() {
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
   const [patientAge, setPatientAge] = useState("");
-  const [activeServiceCategory, setActiveServiceCategory] =
-    useState<InvoiceCategory>("consultation");
   const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([]);
-  const [catalogSearch, setCatalogSearch] = useState("");
-  const [selectedDoctorId, setSelectedDoctorId] = useState("");
-  const [referringDoctorId, setReferringDoctorId] = useState("");
-  const [customItemName, setCustomItemName] = useState("");
-  const [customItemPrice, setCustomItemPrice] = useState("");
-  const [showCustomItemForm, setShowCustomItemForm] = useState(false);
+  const [openCategories, setOpenCategories] = useState<
+    Record<InvoiceCategory, boolean>
+  >({
+    consultation: true,
+    emergency: false,
+    lab: false,
+    service: false,
+    supply: false,
+  });
+  const [catalogSearch, setCatalogSearch] = useState<
+    Record<InvoiceCategory, string>
+  >({
+    consultation: "",
+    emergency: "",
+    lab: "",
+    service: "",
+    supply: "",
+  });
+  const [selectedDoctorIds, setSelectedDoctorIds] = useState<
+    Record<"consultation" | "emergency", string>
+  >({ consultation: "", emergency: "" });
+  const [referringDoctorIds, setReferringDoctorIds] = useState<
+    Record<ClinicServiceType, string>
+  >({ lab: "", service: "", supply: "" });
+  const [customItemValues, setCustomItemValues] = useState<
+    Record<ClinicServiceType, { name: string; price: string }>
+  >({
+    lab: { name: "", price: "" },
+    service: { name: "", price: "" },
+    supply: { name: "", price: "" },
+  });
+  const [showCustomItemForm, setShowCustomItemForm] = useState<
+    Record<ClinicServiceType, boolean>
+  >({ lab: false, service: false, supply: false });
   const [procedureDetails, setProcedureDetails] = useState("");
 
   // حالات القوائم
@@ -367,16 +393,16 @@ export default function Home() {
         new Set(invoiceItems.map((item) => item.category)),
       );
       const queueNumber = getQueueNumber(categories[0] ?? "invoice");
+      const referringDoctors = Object.values(referringDoctorIds)
+        .map((id) => doctors.find((doctor) => doctor.id === id))
+        .filter((doctor): doctor is Doctor => Boolean(doctor));
       const doctorNames = Array.from(
         new Set(
           [
             ...invoiceItems.map((item) => item.doctorName),
-            doctors.find((doctor) => doctor.id === referringDoctorId)?.name,
+            ...referringDoctors.map((doctor) => doctor.name),
           ].filter((name): name is string => Boolean(name)),
         ),
-      );
-      const referringDoctor = doctors.find(
-        (doctor) => doctor.id === referringDoctorId,
       );
 
       const newPatient: Patient = {
@@ -394,7 +420,9 @@ export default function Home() {
         }),
         doctorName: doctorNames.join("، ") || undefined,
         procedureDetails: procedureDetails.trim(),
-        room: invoiceItems.find((item) => item.room)?.room || referringDoctor?.room,
+        room:
+          invoiceItems.find((item) => item.room)?.room ||
+          referringDoctors.find((doctor) => doctor.room)?.room,
         category: categories.join(","),
         quantity: invoiceItems.length === 1 ? invoiceItems[0]!.quantity : undefined,
         unitPrice:
@@ -417,12 +445,21 @@ export default function Home() {
       setPatientPhone("");
       setPatientAge("");
       setInvoiceItems([]);
-      setCatalogSearch("");
-      setSelectedDoctorId("");
-      setReferringDoctorId("");
-      setCustomItemName("");
-      setCustomItemPrice("");
-      setShowCustomItemForm(false);
+      setCatalogSearch({
+        consultation: "",
+        emergency: "",
+        lab: "",
+        service: "",
+        supply: "",
+      });
+      setSelectedDoctorIds({ consultation: "", emergency: "" });
+      setReferringDoctorIds({ lab: "", service: "", supply: "" });
+      setCustomItemValues({
+        lab: { name: "", price: "" },
+        service: { name: "", price: "" },
+        supply: { name: "", price: "" },
+      });
+      setShowCustomItemForm({ lab: false, service: false, supply: false });
       setProcedureDetails("");
       setPaymentMethod("كاش");
 
@@ -525,35 +562,6 @@ const handleSwap = (patientToSwap: Patient) => {
     "service",
     "supply",
   ];
-  const activeCatalogType: ClinicServiceType | null =
-    activeServiceCategory === "lab" ||
-    activeServiceCategory === "service" ||
-    activeServiceCategory === "supply"
-      ? activeServiceCategory
-      : null;
-  const filteredCatalogServices = activeCatalogType
-    ? clinicServices.filter((service) => {
-        if (service.type !== activeCatalogType) return false;
-        if (
-          activeCatalogType === "service" &&
-          consultationMasterIds.has(service.master_id ?? "")
-        ) {
-          return false;
-        }
-        const name = getClinicServiceDisplayName(service, language);
-        return name.toLocaleLowerCase().includes(catalogSearch.toLocaleLowerCase());
-      })
-    : [];
-  const activeDoctors = doctors.filter((doctor) =>
-    activeServiceCategory === "emergency"
-      ? doctor.is_emergency === true
-      : activeServiceCategory === "consultation",
-  );
-  const filteredDoctors = activeDoctors.filter((doctor) =>
-    `${doctor.name} ${doctor.specialty}`
-      .toLocaleLowerCase()
-      .includes(catalogSearch.toLocaleLowerCase()),
-  );
 
   if (profileLoadError) {
     return (
@@ -831,272 +839,411 @@ const handleSwap = (patientToSwap: Patient) => {
                 <h3 className="font-semibold text-gray-800">
                   {t("dashboard.serviceType")}
                 </h3>
-                <div
-                  role="tablist"
-                  aria-label={t("dashboard.serviceType")}
-                  className="flex flex-wrap gap-2"
-                >
-                  {serviceCategories.map((category) => (
-                    <button
-                      key={category}
-                      type="button"
-                      role="tab"
-                      aria-selected={activeServiceCategory === category}
-                      onClick={() => {
-                        setActiveServiceCategory(category);
-                        setCatalogSearch("");
-                        setSelectedDoctorId("");
-                        setShowCustomItemForm(false);
-                      }}
-                      className={`rounded-lg border px-3 py-2 font-semibold ${
-                        activeServiceCategory === category
-                          ? "border-blue-600 bg-blue-600 text-white"
-                          : "border-gray-300 bg-white text-gray-700 hover:bg-blue-50"
-                      }`}
-                    >
-                      {getInvoiceCategoryLabel(category, t)}
-                    </button>
-                  ))}
-                </div>
-
-                {(activeServiceCategory === "consultation" ||
-                  activeServiceCategory === "emergency") && (
-                  <div className="space-y-2 rounded-lg border border-gray-200 p-3">
-                    <label
-                      htmlFor="catalog-search"
-                      className="block font-semibold text-gray-700"
-                    >
-                      {t("dashboard.searchCatalog")}
-                    </label>
-                    <input
-                      id="catalog-search"
-                      type="search"
-                      value={catalogSearch}
-                      onChange={(event) => setCatalogSearch(event.target.value)}
-                      className="w-full rounded-lg border border-gray-300 p-2"
-                      placeholder={t("dashboard.searchCatalog")}
-                    />
-                    <label
-                      htmlFor="invoice-doctor"
-                      className="block font-semibold text-gray-700"
-                    >
-                      {t("dashboard.doctorRequired")}
-                    </label>
-                    <select
-                      id="invoice-doctor"
-                      value={selectedDoctorId}
-                      onChange={(event) =>
-                        setSelectedDoctorId(event.target.value)
-                      }
-                      className="w-full rounded-lg border border-gray-300 bg-white p-2"
-                    >
-                      <option value="">{t("dashboard.selectDoctor")}</option>
-                      {filteredDoctors.map((doctor) => (
-                        <option key={doctor.id} value={doctor.id}>
-                          {doctor.name} ({doctor.specialty}) - {doctor.price}{" "}
-                          {t("common.currency")}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const doctor = activeDoctors.find(
-                          (item) => item.id === selectedDoctorId,
-                        );
-                        if (!doctor) {
-                          alert(t("dashboard.doctorRequired"));
-                          return;
-                        }
-                        setInvoiceItems((items) => [
-                          ...items,
-                          {
-                            id: crypto.randomUUID(),
-                            category: activeServiceCategory,
-                            masterId: null,
-                            name: `${t(
-                              activeServiceCategory === "emergency"
-                                ? "dashboard.categoryEmergency"
-                                : "dashboard.consultation",
-                            )} - ${doctor.name}`,
-                            unitPrice: doctor.price,
-                            quantity: 1,
-                            isCustom: false,
-                            doctorName: doctor.name,
-                            room: doctor.room || undefined,
-                          },
-                        ]);
-                        setSelectedDoctorId("");
-                      }}
-                      className="w-full rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700"
-                    >
-                      {t("dashboard.addDoctorToInvoice")}
-                    </button>
-                  </div>
-                )}
-
-                {activeCatalogType && (
-                  <div className="space-y-3">
-                    <label
-                      htmlFor="referring-doctor"
-                      className="block font-semibold text-gray-700"
-                    >
-                      {t("dashboard.referringDoctor")}
-                    </label>
-                    <select
-                      id="referring-doctor"
-                      value={referringDoctorId}
-                      onChange={(event) =>
-                        setReferringDoctorId(event.target.value)
-                      }
-                      className="w-full rounded-lg border border-gray-300 bg-white p-2"
-                    >
-                      <option value="">{t("dashboard.noDoctor")}</option>
-                      {doctors.map((doctor) => (
-                        <option key={doctor.id} value={doctor.id}>
-                          {doctor.name} ({doctor.specialty})
-                        </option>
-                      ))}
-                    </select>
-                    <label
-                      htmlFor="catalog-search"
-                      className="block font-semibold text-gray-700"
-                    >
-                      {t("dashboard.searchCatalog")}
-                    </label>
-                    <input
-                      id="catalog-search"
-                      type="search"
-                      value={catalogSearch}
-                      onChange={(event) => setCatalogSearch(event.target.value)}
-                      className="w-full rounded-lg border border-gray-300 p-2"
-                      placeholder={t("dashboard.searchCatalog")}
-                    />
-                    {serviceCatalogError && (
-                      <p role="alert" className="text-sm text-red-700">
-                        {serviceCatalogError}
-                      </p>
-                    )}
-                    {filteredCatalogServices.length > 0 ? (
-                      <ul className="space-y-2">
-                        {filteredCatalogServices.map((service) => {
-                          const name = getClinicServiceDisplayName(
+                <div className="space-y-3">
+                  {serviceCategories.map((category) => {
+                    const isOpen = openCategories[category];
+                    const search = catalogSearch[category];
+                    const catalogType: ClinicServiceType | null =
+                      category === "lab" ||
+                      category === "service" ||
+                      category === "supply"
+                        ? category
+                        : null;
+                    const categoryServices = catalogType
+                      ? clinicServices.filter((service) => {
+                          if (service.type !== catalogType) return false;
+                          if (
+                            catalogType === "service" &&
+                            consultationMasterIds.has(service.master_id ?? "")
+                          ) {
+                            return false;
+                          }
+                          return getClinicServiceDisplayName(
                             service,
                             language,
-                          );
-                          return (
-                            <li
-                              key={service.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 p-3"
-                            >
-                              <span className="min-w-0 flex-1">{name}</span>
-                              <span className="text-sm text-gray-600">
-                                {service.default_price} {t("common.currency")}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setInvoiceItems((items) => [
-                                    ...items,
-                                    {
-                                      id: crypto.randomUUID(),
-                                      category: service.type,
-                                      masterId: service.master_id ?? null,
-                                      name,
-                                      unitPrice: service.default_price,
-                                      quantity: 1,
-                                      isCustom: !service.master_id,
-                                    },
-                                  ])
-                                }
-                                className="rounded bg-blue-100 px-3 py-1 font-semibold text-blue-700 hover:bg-blue-200"
-                              >
-                                {t("dashboard.addInvoiceItem")}
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    ) : (
-                      <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">
-                        {t("dashboard.noCatalogResults")}
-                      </p>
-                    )}
+                          )
+                            .toLocaleLowerCase()
+                            .includes(search.toLocaleLowerCase());
+                        })
+                      : [];
+                    const categoryDoctors =
+                      category === "emergency"
+                        ? doctors.filter(
+                            (doctor) => doctor.is_emergency === true,
+                          )
+                        : category === "consultation"
+                          ? doctors
+                          : [];
+                    const filteredCategoryDoctors = categoryDoctors.filter(
+                      (doctor) =>
+                        `${doctor.name} ${doctor.specialty}`
+                          .toLocaleLowerCase()
+                          .includes(search.toLocaleLowerCase()),
+                    );
 
-                    <button
-                      type="button"
-                      onClick={() => setShowCustomItemForm((visible) => !visible)}
-                      className="w-full rounded-lg border border-blue-300 px-3 py-2 font-semibold text-blue-700 hover:bg-blue-50"
-                    >
-                      {showCustomItemForm
-                        ? t("common.cancel")
-                        : t("dashboard.addCustomInvoiceItem")}
-                    </button>
-                    {showCustomItemForm && (
-                      <div className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 sm:grid-cols-3">
-                        <label className="text-sm font-semibold">
-                          {t("dashboard.itemName")}
-                          <input
-                            value={customItemName}
-                            onChange={(event) =>
-                              setCustomItemName(event.target.value)
-                            }
-                            maxLength={120}
-                            className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-normal"
-                          />
-                        </label>
-                        <label className="text-sm font-semibold">
-                          {t("dashboard.unitPrice")}
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={customItemPrice}
-                            onChange={(event) =>
-                              setCustomItemPrice(event.target.value)
-                            }
-                            className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-normal"
-                          />
-                        </label>
+                    return (
+                      <section
+                        key={category}
+                        className="overflow-hidden rounded-lg border border-gray-200 bg-white"
+                      >
                         <button
                           type="button"
-                          onClick={() => {
-                            const price = Number(customItemPrice);
-                            if (
-                              !customItemName.trim() ||
-                              !customItemPrice.trim() ||
-                              !Number.isFinite(price) ||
-                              price < 0
-                            ) {
-                              alert(t("dashboard.customItemInvalid"));
-                              return;
-                            }
-                            setInvoiceItems((items) => [
-                              ...items,
-                              {
-                                id: crypto.randomUUID(),
-                                category: activeServiceCategory,
-                                masterId: null,
-                                name: customItemName.trim(),
-                                unitPrice: price,
-                                quantity: 1,
-                                isCustom: true,
-                              },
-                            ]);
-                            setCustomItemName("");
-                            setCustomItemPrice("");
-                            setShowCustomItemForm(false);
-                          }}
-                          className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700 sm:col-span-3"
+                          aria-expanded={isOpen}
+                          aria-controls={`category-panel-${category}`}
+                          onClick={() =>
+                            setOpenCategories((current) => ({
+                              ...current,
+                              [category]: !current[category],
+                            }))
+                          }
+                          className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-start font-semibold text-gray-800 hover:bg-blue-50"
                         >
-                          {t("dashboard.addInvoiceItem")}
+                          <span>{getInvoiceCategoryLabel(category, t)}</span>
+                          <span className="flex items-center gap-3">
+                            <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-sm text-blue-800">
+                              {
+                                invoiceItems.filter(
+                                  (item) => item.category === category,
+                                ).length
+                              }
+                            </span>
+                            <svg
+                              aria-hidden="true"
+                              viewBox="0 0 20 20"
+                              fill="none"
+                              className={`h-5 w-5 transition-transform ${
+                                isOpen ? "rotate-180" : ""
+                              }`}
+                            >
+                              <path
+                                d="m5 7.5 5 5 5-5"
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </span>
                         </button>
-                      </div>
-                    )}
-                  </div>
-                )}
 
-                {activeServiceCategory !== "consultation" && (
+                        {isOpen && (
+                          <div
+                            id={`category-panel-${category}`}
+                            className="space-y-3 border-t border-gray-200 p-3 sm:p-4"
+                          >
+                            {(category === "consultation" ||
+                              category === "emergency") && (
+                              <div className="space-y-2">
+                                <label
+                                  htmlFor={`category-search-${category}`}
+                                  className="block font-semibold text-gray-700"
+                                >
+                                  {t("dashboard.searchCatalog")}
+                                </label>
+                                <input
+                                  id={`category-search-${category}`}
+                                  type="search"
+                                  value={search}
+                                  onChange={(event) =>
+                                    setCatalogSearch((current) => ({
+                                      ...current,
+                                      [category]: event.target.value,
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-gray-300 p-2"
+                                  placeholder={t("dashboard.searchCatalog")}
+                                />
+                                <label
+                                  htmlFor={`invoice-doctor-${category}`}
+                                  className="block font-semibold text-gray-700"
+                                >
+                                  {t("dashboard.doctorRequired")}
+                                </label>
+                                <select
+                                  id={`invoice-doctor-${category}`}
+                                  value={selectedDoctorIds[category]}
+                                  onChange={(event) =>
+                                    setSelectedDoctorIds((current) => ({
+                                      ...current,
+                                      [category]: event.target.value,
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-gray-300 bg-white p-2"
+                                >
+                                  <option value="">
+                                    {t("dashboard.selectDoctor")}
+                                  </option>
+                                  {filteredCategoryDoctors.map((doctor) => (
+                                    <option key={doctor.id} value={doctor.id}>
+                                      {doctor.name} ({doctor.specialty}) -{" "}
+                                      {doctor.price} {t("common.currency")}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const doctor = categoryDoctors.find(
+                                      (item) =>
+                                        item.id === selectedDoctorIds[category],
+                                    );
+                                    if (!doctor) {
+                                      alert(t("dashboard.doctorRequired"));
+                                      return;
+                                    }
+                                    setInvoiceItems((items) => [
+                                      ...items,
+                                      {
+                                        id: crypto.randomUUID(),
+                                        category,
+                                        masterId: null,
+                                        name: `${t(
+                                          category === "emergency"
+                                            ? "dashboard.categoryEmergency"
+                                            : "dashboard.consultation",
+                                        )} - ${doctor.name}`,
+                                        unitPrice: doctor.price,
+                                        quantity: 1,
+                                        isCustom: false,
+                                        doctorName: doctor.name,
+                                        room: doctor.room || undefined,
+                                      },
+                                    ]);
+                                    setSelectedDoctorIds((current) => ({
+                                      ...current,
+                                      [category]: "",
+                                    }));
+                                  }}
+                                  className="w-full rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700"
+                                >
+                                  {t("dashboard.addDoctorToInvoice")}
+                                </button>
+                              </div>
+                            )}
+
+                            {catalogType && (
+                              <>
+                                <label
+                                  htmlFor={`referring-doctor-${catalogType}`}
+                                  className="block font-semibold text-gray-700"
+                                >
+                                  {t("dashboard.referringDoctor")}
+                                </label>
+                                <select
+                                  id={`referring-doctor-${catalogType}`}
+                                  value={referringDoctorIds[catalogType]}
+                                  onChange={(event) =>
+                                    setReferringDoctorIds((current) => ({
+                                      ...current,
+                                      [catalogType]: event.target.value,
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-gray-300 bg-white p-2"
+                                >
+                                  <option value="">
+                                    {t("dashboard.noDoctor")}
+                                  </option>
+                                  {doctors.map((doctor) => (
+                                    <option key={doctor.id} value={doctor.id}>
+                                      {doctor.name} ({doctor.specialty})
+                                    </option>
+                                  ))}
+                                </select>
+                                <label
+                                  htmlFor={`category-search-${category}`}
+                                  className="block font-semibold text-gray-700"
+                                >
+                                  {t("dashboard.searchCatalog")}
+                                </label>
+                                <input
+                                  id={`category-search-${category}`}
+                                  type="search"
+                                  value={search}
+                                  onChange={(event) =>
+                                    setCatalogSearch((current) => ({
+                                      ...current,
+                                      [category]: event.target.value,
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-gray-300 p-2"
+                                  placeholder={t("dashboard.searchCatalog")}
+                                />
+                                {serviceCatalogError && (
+                                  <p
+                                    role="alert"
+                                    className="text-sm text-red-700"
+                                  >
+                                    {serviceCatalogError}
+                                  </p>
+                                )}
+                                {categoryServices.length > 0 ? (
+                                  <ul className="space-y-2">
+                                    {categoryServices.map((service) => {
+                                      const name = getClinicServiceDisplayName(
+                                        service,
+                                        language,
+                                      );
+                                      return (
+                                        <li
+                                          key={service.id}
+                                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 p-3"
+                                        >
+                                          <span className="min-w-0 flex-1">
+                                            {name}
+                                          </span>
+                                          <span className="text-sm text-gray-600">
+                                            {service.default_price}{" "}
+                                            {t("common.currency")}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setInvoiceItems((items) => [
+                                                ...items,
+                                                {
+                                                  id: crypto.randomUUID(),
+                                                  category: service.type,
+                                                  masterId:
+                                                    service.master_id ?? null,
+                                                  name,
+                                                  unitPrice:
+                                                    service.default_price,
+                                                  quantity: 1,
+                                                  isCustom:
+                                                    !service.master_id,
+                                                },
+                                              ])
+                                            }
+                                            className="rounded bg-blue-100 px-3 py-2 font-semibold text-blue-700 hover:bg-blue-200"
+                                          >
+                                            {t("dashboard.addInvoiceItem")}
+                                          </button>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                ) : (
+                                  <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">
+                                    {t("dashboard.noCatalogResults")}
+                                  </p>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShowCustomItemForm((current) => ({
+                                      ...current,
+                                      [catalogType]: !current[catalogType],
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-blue-300 px-3 py-2 font-semibold text-blue-700 hover:bg-blue-50"
+                                >
+                                  {showCustomItemForm[catalogType]
+                                    ? t("common.cancel")
+                                    : t("dashboard.addCustomInvoiceItem")}
+                                </button>
+                                {showCustomItemForm[catalogType] && (
+                                  <div className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 sm:grid-cols-3">
+                                    <label className="text-sm font-semibold">
+                                      {t("dashboard.itemName")}
+                                      <input
+                                        value={
+                                          customItemValues[catalogType].name
+                                        }
+                                        onChange={(event) =>
+                                          setCustomItemValues((current) => ({
+                                            ...current,
+                                            [catalogType]: {
+                                              ...current[catalogType],
+                                              name: event.target.value,
+                                            },
+                                          }))
+                                        }
+                                        maxLength={120}
+                                        className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-normal"
+                                      />
+                                    </label>
+                                    <label className="text-sm font-semibold">
+                                      {t("dashboard.unitPrice")}
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={
+                                          customItemValues[catalogType].price
+                                        }
+                                        onChange={(event) =>
+                                          setCustomItemValues((current) => ({
+                                            ...current,
+                                            [catalogType]: {
+                                              ...current[catalogType],
+                                              price: event.target.value,
+                                            },
+                                          }))
+                                        }
+                                        className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-normal"
+                                      />
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const values =
+                                          customItemValues[catalogType];
+                                        const price = Number(values.price);
+                                        if (
+                                          !values.name.trim() ||
+                                          !values.price.trim() ||
+                                          !Number.isFinite(price) ||
+                                          price < 0
+                                        ) {
+                                          alert(
+                                            t("dashboard.customItemInvalid"),
+                                          );
+                                          return;
+                                        }
+                                        setInvoiceItems((items) => [
+                                          ...items,
+                                          {
+                                            id: crypto.randomUUID(),
+                                            category,
+                                            masterId: null,
+                                            name: values.name.trim(),
+                                            unitPrice: price,
+                                            quantity: 1,
+                                            isCustom: true,
+                                          },
+                                        ]);
+                                        setCustomItemValues((current) => ({
+                                          ...current,
+                                          [catalogType]: {
+                                            name: "",
+                                            price: "",
+                                          },
+                                        }));
+                                        setShowCustomItemForm((current) => ({
+                                          ...current,
+                                          [catalogType]: false,
+                                        }));
+                                      }}
+                                      className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700 sm:col-span-3"
+                                    >
+                                      {t("dashboard.addInvoiceItem")}
+                                    </button>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+
+                {serviceCategories.some(
+                  (category) =>
+                    category !== "consultation" && openCategories[category],
+                ) && (
                   <div>
                     <label
                       htmlFor="procedure-details"
