@@ -92,13 +92,21 @@ create table if not exists public.subscriptions (
   id uuid primary key default gen_random_uuid(),
   clinic_id uuid not null unique references public.clinics (id) on delete cascade,
   plan_type text not null check (plan_type in ('monthly', 'yearly')),
-  status text not null default 'pending',
+  status text not null default 'pending'
+    constraint subscriptions_status_check
+    check (status in ('pending', 'trialing', 'active', 'expired', 'past_due', 'canceled')),
   seat_count integer not null default 1 check (seat_count between 1 and 101),
   stripe_customer_id text unique,
   stripe_subscription_id text unique,
   current_period_end timestamptz,
   updated_at timestamptz not null default now()
 );
+
+alter table public.subscriptions
+  drop constraint if exists subscriptions_status_check;
+alter table public.subscriptions
+  add constraint subscriptions_status_check
+  check (status in ('pending', 'trialing', 'active', 'expired', 'past_due', 'canceled'));
 
 alter table public.subscriptions
   add column if not exists seat_count integer not null default 1,
