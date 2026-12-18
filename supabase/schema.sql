@@ -595,6 +595,21 @@ begin
     raise exception 'The owner profile could not be found.';
   end if;
 
+  insert into public.subscriptions (
+    clinic_id,
+    plan_type,
+    status,
+    seat_count,
+    current_period_end
+  )
+  values (
+    new_clinic_id,
+    'monthly',
+    'trialing',
+    1,
+    now() + interval '1 month'
+  );
+
   return new_clinic_id;
 end;
 $$;
