@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import {
   sendClinicCodeEmail,
-  sendNewClinicNotification,
+  sendNewClinicNotificationToOwner,
 } from "@/lib/email";
 import { getSupabaseAdminClient } from "@/lib/supabase-admin";
 
@@ -272,28 +272,36 @@ export async function POST(request: Request) {
       if (profileError) throw new Error(`تعذر تفعيل حساب الموظف: ${profileError.message}`);
     }
 
-    const [clinicEmailResult, adminNotificationResult] = await Promise.allSettled([
+    const ownerNotificationPromise = (async () => {
+      try {
+        await sendNewClinicNotificationToOwner(
+          clinicName.trim(),
+          clinicCode,
+          phone.trim(),
+          ownerName.trim(),
+          ownerEmail.trim().toLowerCase(),
+        );
+      } catch (error) {
+        console.error(
+          "Clinic registration succeeded, but owner notification failed.",
+          error,
+        );
+      }
+    })();
+    const [clinicEmailResult] = await Promise.allSettled([
       sendClinicCodeEmail(
         ownerEmail.trim().toLowerCase(),
         clinicName.trim(),
         clinicCode,
       ),
-      sendNewClinicNotification(clinicName.trim()),
     ]);
+    await ownerNotificationPromise;
     const clinicEmailSent = clinicEmailResult.status === "fulfilled";
     if (!clinicEmailSent) {
       console.error("Clinic registration succeeded, but its email was not sent.", {
         errorName:
           clinicEmailResult.reason instanceof Error
             ? clinicEmailResult.reason.name
-            : "UnknownError",
-      });
-    }
-    if (adminNotificationResult.status === "rejected") {
-      console.error("Clinic registration succeeded, but owner notification failed.", {
-        errorName:
-          adminNotificationResult.reason instanceof Error
-            ? adminNotificationResult.reason.name
             : "UnknownError",
       });
     }

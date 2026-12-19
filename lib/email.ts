@@ -71,22 +71,42 @@ export async function sendClinicCodeEmail(
   }
 }
 
-export async function sendNewClinicNotification(clinicName: string) {
-  const adminEmail = process.env.SAAS_OWNER_EMAIL?.trim();
-  if (!adminEmail) {
-    throw new Error("إعدادات بريد مدير المنصة غير مكتملة.");
+export async function sendNewClinicNotificationToOwner(
+  clinicName: string,
+  clinicCode: string,
+  phone: string,
+  adminName: string,
+  adminEmail: string,
+) {
+  const ownerEmail = process.env.SAAS_OWNER_EMAIL?.trim();
+  if (!ownerEmail) {
+    throw new Error("إعدادات بريد مالك المنصة غير مكتملة.");
   }
 
   const safeClinicName = escapeHtml(clinicName);
+  const safeClinicCode = escapeHtml(clinicCode);
+  const safePhone = escapeHtml(phone);
+  const safeAdminName = escapeHtml(adminName);
+  const safeAdminEmail = escapeHtml(adminEmail);
   const { error } = await getResendClient().emails.send({
     from: getSenderAddress(),
-    to: adminEmail,
-    subject: `مركز جديد تم تسجيله: ${clinicName}`,
+    to: ownerEmail,
+    subject: `تسجيل مركز جديد: ${clinicName}`,
     html: `
       <!doctype html>
       <html lang="ar" dir="rtl">
-        <body style="font-family:Arial,Tahoma,sans-serif;direction:rtl;text-align:right">
-          <p>مركز جديد تم تسجيله: <strong>${safeClinicName}</strong></p>
+        <body style="margin:0;background:#f3f4f6;padding:32px 16px;font-family:Arial,Tahoma,sans-serif;color:#1f2937;direction:rtl;text-align:right">
+          <main style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;padding:32px">
+            <h1 style="margin:0 0 16px;color:#1d4ed8;font-size:24px">تسجيل مركز جديد</h1>
+            <p style="font-size:16px;line-height:1.8">تم تسجيل مركز جديد في المنصة:</p>
+            <table style="width:100%;border-collapse:collapse;font-size:15px;line-height:1.8">
+              <tr><th style="padding:8px;text-align:right">اسم المركز</th><td style="padding:8px">${safeClinicName}</td></tr>
+              <tr><th style="padding:8px;text-align:right">رمز المركز</th><td dir="ltr" style="padding:8px;text-align:right">${safeClinicCode}</td></tr>
+              <tr><th style="padding:8px;text-align:right">رقم الهاتف</th><td dir="ltr" style="padding:8px;text-align:right">${safePhone}</td></tr>
+              <tr><th style="padding:8px;text-align:right">اسم المسؤول</th><td style="padding:8px">${safeAdminName}</td></tr>
+              <tr><th style="padding:8px;text-align:right">بريد المسؤول</th><td dir="ltr" style="padding:8px;text-align:right">${safeAdminEmail}</td></tr>
+            </table>
+          </main>
         </body>
       </html>
     `,
