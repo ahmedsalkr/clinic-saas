@@ -154,8 +154,22 @@ create unique index if not exists subscriptions_stripe_subscription_id_key
 
 create table if not exists public.registration_attempts (
   ip_hash text not null,
-  attempted_at timestamptz not null default now()
+  attempted_at timestamptz not null default now(),
+  constraint registration_attempts_pkey primary key (ip_hash, attempted_at)
 );
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conrelid = 'public.registration_attempts'::regclass
+      and contype = 'p'
+  ) then
+    alter table public.registration_attempts
+      add constraint registration_attempts_pkey primary key (ip_hash, attempted_at);
+  end if;
+end;
+$$;
 create index if not exists registration_attempts_ip_time_idx
   on public.registration_attempts (ip_hash, attempted_at desc);
 
