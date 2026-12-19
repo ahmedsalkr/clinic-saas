@@ -13,6 +13,7 @@ import {
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { useTranslations } from "@/components/LanguageProvider";
 import { useOnlineStatus } from "@/lib/use-online-status";
+import { requestPersistentStorage } from "@/lib/storage";
 
 type SyncStatus =
   | "idle"
@@ -279,6 +280,10 @@ export function OfflineStatusBadge() {
 export default function OfflineSync() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const t = useTranslations();
+
+  useEffect(() => {
+    void requestPersistentStorage();
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {

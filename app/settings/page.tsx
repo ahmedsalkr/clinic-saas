@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   cacheProfile,
@@ -38,6 +38,11 @@ import {
   useLanguage,
   useTranslations,
 } from "@/components/LanguageProvider";
+import {
+  createClinicBackup,
+  MAX_CLINIC_BACKUP_SIZE,
+  restoreClinicBackup,
+} from "@/lib/storage";
 
 interface ClinicResponse {
   error?: string;
@@ -142,6 +147,12 @@ export default function ClinicSettingsPage() {
   const [isSavingServices, setIsSavingServices] = useState(false);
   const [serviceError, setServiceError] = useState("");
   const [serviceNotice, setServiceNotice] = useState("");
+  const [backupStatus, setBackupStatus] = useState<{
+    message: string;
+    error: boolean;
+  } | null>(null);
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const backupFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -561,6 +572,73 @@ export default function ClinicSettingsPage() {
     }
   };
 
+  const exportLocalData = async () => {
+    if (!serviceClinicId) return;
+    setBackupStatus(null);
+    setIsBackingUp(true);
+    try {
+      const backup = await createClinicBackup(serviceClinicId);
+      const blob = new Blob([backup.content], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `clinic-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupStatus({
+        message: backup.indexedDbEnumerationAvailable
+          ? t("settings.backupExported")
+          : t("settings.backupExportedWithoutIndexedDb"),
+        error: false,
+      });
+    } catch (error) {
+      console.error("Unable to export clinic local data.", error);
+      setBackupStatus({
+        message:
+          error instanceof Error ? error.message : t("settings.backupError"),
+        error: true,
+      });
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const importLocalData = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || !serviceClinicId) return;
+    if (!window.confirm(t("settings.backupImportConfirm"))) return;
+    if (file.size > MAX_CLINIC_BACKUP_SIZE) {
+      setBackupStatus({
+        message: t("settings.backupTooLarge"),
+        error: true,
+      });
+      return;
+    }
+
+    setBackupStatus(null);
+    setIsBackingUp(true);
+    try {
+      await restoreClinicBackup(await file.text(), serviceClinicId);
+      setBackupStatus({ message: t("settings.backupImported"), error: false });
+      window.location.reload();
+    } catch (error) {
+      console.error("Unable to import clinic local data.", error);
+      setBackupStatus({
+        message:
+          error instanceof Error ? error.message : t("settings.backupError"),
+        error: true,
+      });
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <p dir={direction} className="p-8">
@@ -592,6 +670,54 @@ export default function ClinicSettingsPage() {
             {t("settings.profileOffline")}
           </p>
         )}
+        <section className="space-y-3 rounded-xl bg-white p-6 shadow">
+          <div>
+            <h2 className="text-xl font-bold">{t("settings.backupTitle")}</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              {t("settings.backupDescription")}
+            </p>
+          </div>
+          {backupStatus && (
+            <p
+              role={backupStatus.error ? "alert" : "status"}
+              className={`rounded-lg p-3 ${
+                backupStatus.error
+                  ? "bg-red-100 text-red-700"
+                  : "bg-green-100 text-green-800"
+              }`}
+            >
+              {backupStatus.message}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={!serviceClinicId || isBackingUp}
+              onClick={() => void exportLocalData()}
+              className="rounded-lg bg-blue-700 px-4 py-2 font-bold text-white disabled:opacity-50"
+            >
+              {isBackingUp
+                ? t("settings.backupProcessing")
+                : t("settings.backupExport")}
+            </button>
+            <button
+              type="button"
+              disabled={!serviceClinicId || isBackingUp}
+              onClick={() => backupFileRef.current?.click()}
+              className="rounded-lg border border-blue-700 px-4 py-2 font-bold text-blue-700 disabled:opacity-50"
+            >
+              {t("settings.backupImport")}
+            </button>
+            <input
+              ref={backupFileRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => void importLocalData(event)}
+              className="hidden"
+              aria-label={t("settings.backupImport")}
+            />
+          </div>
+        </section>
         <form onSubmit={save} className="space-y-4 rounded-xl bg-white p-6 shadow">
           <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
             {t("settings.clinicCodeHint")}{" "}

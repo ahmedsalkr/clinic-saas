@@ -11,6 +11,11 @@ import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 import { labTests, medicalSupplies } from "@/lib/medical-data";
+import PersistentExcelControls from "@/components/PersistentExcelControls";
+import {
+  isPersistentExcelFileActive,
+  updatePersistentExcelFile,
+} from "@/lib/excel-persistent";
 
 interface Expense {
   id: string;
@@ -120,6 +125,8 @@ export default function AdminDashboard() {
   const router = useRouter();
   const { isNavigating, navigate } = useSafeNavigation();
   const [role, setRole] = useState<string | null>(null);
+  const [clinicId, setClinicId] = useState("");
+  const [excelScopeKey, setExcelScopeKey] = useState("");
   const [profileError, setProfileError] = useState("");
   const [userName, setUserName] = useState("");
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -157,6 +164,8 @@ export default function AdminDashboard() {
         setEndDate(todayIso);
         cacheProfile(profile);
         setRole(profile.role);
+        setClinicId(profile.clinicId);
+        setExcelScopeKey(`${profile.clinicId}:${profile.id}`);
         setUserName(profile.fullName);
         refreshLocalData();
       })
@@ -170,6 +179,29 @@ export default function AdminDashboard() {
       window.removeEventListener("clinic-data-updated", refreshLocalData);
     };
   }, [router, t]);
+
+  useEffect(() => {
+    if (
+      !excelScopeKey ||
+      expenses.length === 0 ||
+      !isPersistentExcelFileActive("expenses.xlsx", excelScopeKey)
+    ) {
+      return;
+    }
+    const exportableExpenses =
+      role === "admin"
+        ? expenses
+        : expenses.filter((expense) => expense.addedBy === userName);
+    if (exportableExpenses.length === 0) return;
+
+    void updatePersistentExcelFile(
+      exportableExpenses,
+      "expenses.xlsx",
+      excelScopeKey,
+    ).catch((error: unknown) => {
+      console.error("Unable to update the persistent expense workbook.", error);
+    });
+  }, [excelScopeKey, expenses, role, userName]);
 
   const handleAddExpense = (e: React.FormEvent) => {
     e.preventDefault();
@@ -372,6 +404,10 @@ export default function AdminDashboard() {
   const visibleExpenses = role === "admin"
     ? filteredExpenses
     : filteredExpenses.filter((e) => e.addedBy === userName);
+  const exportableExpenses =
+    role === "admin"
+      ? expenses
+      : expenses.filter((expense) => expense.addedBy === userName);
   const displayExpenseType = (type: string) => {
     if (language === "ar") return type;
     const labels: Record<string, string> = {
@@ -419,6 +455,14 @@ export default function AdminDashboard() {
             {t("admin.backHome")}
           </button>
         </div>
+
+        {clinicId && excelScopeKey && (
+          <PersistentExcelControls
+            data={exportableExpenses}
+            fileName="expenses.xlsx"
+            scopeKey={excelScopeKey}
+          />
+        )}
 
         {/* فلتر البحث بالتاريخ */}
         <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm flex flex-wrap gap-4 items-center print:hidden">

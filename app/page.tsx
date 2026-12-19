@@ -40,6 +40,11 @@ import {
 } from "@/lib/medical-data";
 import { masterServices } from "@/lib/master-catalog";
 import { formatQueueNumber, getLocalDateString } from "@/lib/utils";
+import PersistentExcelControls from "@/components/PersistentExcelControls";
+import {
+  isPersistentExcelFileActive,
+  updatePersistentExcelFile,
+} from "@/lib/excel-persistent";
 
 type InvoiceCategory =
   | "consultation"
@@ -165,6 +170,7 @@ export default function Home() {
   const [displayName, setDisplayName] = useState("");
   const [userRole, setUserRole] = useState<"admin" | "employee" | null>(null);
   const [clinicWorkspaceId, setClinicWorkspaceId] = useState("");
+  const [excelScopeKey, setExcelScopeKey] = useState("");
   const [loginTime, setLoginTime] = useState("");
   const [clinicName, setClinicName] = useState("");
   const [clinicPhone, setClinicPhone] = useState("");
@@ -255,6 +261,7 @@ export default function Home() {
         setDisplayName(profile.fullName);
         setUserRole(profile.role);
         setClinicWorkspaceId(profile.clinicId);
+        setExcelScopeKey(`${profile.clinicId}:${profile.id}`);
         setClinicName(profile.clinicName);
         setClinicPhone(profile.clinicPhone);
         setClinicAddress(profile.clinicAddress);
@@ -329,6 +336,24 @@ export default function Home() {
       }
     };
   }, [router, t]);
+
+  useEffect(() => {
+    if (
+      !excelScopeKey ||
+      patientsList.length === 0 ||
+      !isPersistentExcelFileActive("patients.xlsx", excelScopeKey)
+    ) {
+      return;
+    }
+
+    void updatePersistentExcelFile(
+      patientsList,
+      "patients.xlsx",
+      excelScopeKey,
+    ).catch((error: unknown) => {
+      console.error("Unable to update the persistent patient workbook.", error);
+    });
+  }, [excelScopeKey, patientsList]);
 
   const getQueueNumber = (category: string) => {
     const now = new Date();
@@ -793,6 +818,16 @@ const handleSwap = (patientToSwap: Patient) => {
             </button>
           </div>
         </div>
+
+        {excelScopeKey && (
+          <div className="w-full max-w-5xl">
+            <PersistentExcelControls
+              data={patientsList}
+              fileName="patients.xlsx"
+              scopeKey={excelScopeKey}
+            />
+          </div>
+        )}
 
         {/* شريط التبويبات */}
         <div className="flex bg-white rounded-lg shadow-md mb-6 overflow-hidden w-full max-w-2xl">
