@@ -11,6 +11,7 @@ const ROUTES = [
   "/admin",
   "/doctors",
   "/users",
+  "/subscription-expired",
 ];
 const PUBLIC_ASSETS = [
   "/offline.html",
@@ -75,17 +76,23 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        const pathname =
+          url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : "/";
+        const pageUrl = new URL(pathname, self.location.origin).href;
+        const isPrecachedRoute = ROUTES.includes(pathname);
+        const cachedPage = await cache.match(pageUrl, {
+          ignoreSearch: true,
+        });
+        if (isPrecachedRoute && cachedPage) return cachedPage;
+
         try {
           const response = await fetch(request);
-          if (response.ok) {
-            const cache = await caches.open(CACHE_NAME);
-            await cache.put(`${url.origin}${url.pathname}`, response.clone());
+          if (isPrecachedRoute && response.ok) {
+            await cache.put(pageUrl, response.clone());
           }
           return response;
         } catch {
-          const cachedPage = await caches.match(
-            `${url.origin}${url.pathname}`,
-          );
           return (
             cachedPage ??
             (await caches.match(

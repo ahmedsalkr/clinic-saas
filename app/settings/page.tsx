@@ -9,14 +9,18 @@ import {
 } from "@/lib/auth";
 import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
+import { useOnlineStatus } from "@/lib/use-online-status";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import {
+  addCustomItemToCatalog,
   clearQueuedClinicServices,
   cacheClinicServices,
   fetchClinicServices,
+  isClinicServicePending,
   getClinicServiceDisplayName,
   isClinicServiceType,
   parseClinicServices,
+  queueClinicServiceDelete,
   queueClinicServicesForSync,
   readCachedClinicServices,
   type ClinicService,
@@ -112,6 +116,7 @@ export default function ClinicSettingsPage() {
   const { isNavigating, navigate } = useSafeNavigation();
   const t = useTranslations();
   const { direction, language } = useLanguage();
+  const isOnline = useOnlineStatus();
   const [clinicCode, setClinicCode] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -151,6 +156,11 @@ export default function ClinicSettingsPage() {
         }
         cacheProfile(profile);
         setServiceClinicId(profile.clinicId);
+        setClinicCode(profile.clinicCode);
+        setName(profile.clinicName);
+        setPhone(profile.clinicPhone);
+        setAddress(profile.clinicAddress);
+        setLogoUrl(profile.clinicLogoUrl ?? "");
         let cachedServices: ClinicService[] = [];
         try {
           cachedServices = readCachedClinicServices(profile.clinicId);
@@ -160,7 +170,7 @@ export default function ClinicSettingsPage() {
           console.error("Unable to read the cached clinic service catalog.", error);
           setServiceError(t("settings.servicePricesLoadError"));
         }
-        if (isSupabaseConfigured()) {
+        if (isSupabaseConfigured() && !refreshCatalog) {
           refreshCatalog = () => {
             void fetchClinicServices(profile.clinicId)
               .then((services) => {
@@ -180,6 +190,8 @@ export default function ClinicSettingsPage() {
           window.addEventListener("online", refreshCatalog);
           refreshCatalog();
         }
+        if (!navigator.onLine) return;
+
         const { data, error: sessionError } =
           await getSupabaseClient().auth.getSession();
         if (sessionError) throw sessionError;
@@ -193,13 +205,12 @@ export default function ClinicSettingsPage() {
         if (!response.ok || !result.clinic) {
           throw new Error(result.error || t("settings.loadError"));
         }
-        setClinicCode(result.clinic.code);
         setName(result.clinic.name);
         setPhone(result.clinic.phone);
         setAddress(result.clinic.address);
         setLogoUrl(result.clinic.logo_url ?? "");
       } catch (error) {
-        if (active) {
+        if (active && navigator.onLine && !(error instanceof TypeError)) {
           setErrorMessage(
             error instanceof Error ? error.message : t("settings.loadError"),
           );
@@ -209,8 +220,10 @@ export default function ClinicSettingsPage() {
       }
     };
     void load();
+    window.addEventListener("online", load);
     return () => {
       active = false;
+      window.removeEventListener("online", load);
       if (refreshCatalog) {
         window.removeEventListener("online", refreshCatalog);
       }
@@ -220,6 +233,10 @@ export default function ClinicSettingsPage() {
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     setErrorMessage("");
+    if (!navigator.onLine) {
+      setErrorMessage(t("settings.profileOffline"));
+      return;
+    }
     setIsSaving(true);
     try {
       const { data, error: sessionError } =
@@ -309,43 +326,20 @@ export default function ClinicSettingsPage() {
     setServiceError("");
     setServiceNotice("");
     setIsSavingServices(true);
-    const draft: ClinicServiceDraft = {
-      type,
-      name: nameAr,
-      default_price: defaultPrice,
-      master_id: null,
-      name_ar: nameAr,
-      name_en: nameEn || nameAr,
-    };
 
     try {
-      const canSync = navigator.onLine && isSupabaseConfigured();
-      let savedService: ClinicService;
-      if (canSync) {
-        const { data, error } = await getSupabaseClient()
-          .from("clinic_services")
-          .insert({ ...draft, clinic_id: serviceClinicId })
-          .select("id, clinic_id, type, name, default_price, master_id, name_ar, name_en")
-          .single();
-        if (error) throw error;
-
-        const insertedService = parseClinicServices([data], serviceClinicId)[0];
-        if (!insertedService) {
-          throw new Error(t("settings.servicePriceSaveError"));
-        }
-        savedService = insertedService;
-        clearQueuedClinicServices(serviceClinicId, [draft]);
-      } else {
-        queueClinicServicesForSync(serviceClinicId, [draft]);
-        const existing = clinicServices.find(
-          (service) => service.type === type && service.name === nameAr,
-        );
-        savedService = {
-          ...draft,
-          id: existing?.id ?? crypto.randomUUID(),
-          clinic_id: serviceClinicId,
-        };
-      }
+      const savedService = await addCustomItemToCatalog(
+        serviceClinicId,
+        type,
+        nameAr,
+        defaultPrice,
+        nameEn || nameAr,
+      );
+      const hasQueuedChange = isClinicServicePending(
+        serviceClinicId,
+        type,
+        nameAr,
+      );
 
       const updatedServices = [
         ...clinicServices.filter(
@@ -364,9 +358,9 @@ export default function ClinicSettingsPage() {
         [type]: { nameAr: "", nameEn: "", price: "" },
       }));
       setServiceNotice(
-        canSync
-          ? t("settings.customItemSaved")
-          : t("settings.customItemOfflineSaved"),
+        hasQueuedChange
+          ? t("settings.customItemOfflineSaved")
+          : t("settings.customItemSaved"),
       );
     } catch (error) {
       console.error("Unable to add a custom clinic catalog item.", error);
@@ -435,20 +429,23 @@ export default function ClinicSettingsPage() {
         savedServices = parseClinicServices(data, serviceClinicId);
         clearQueuedClinicServices(serviceClinicId, selectedServices);
       } else {
-        queueClinicServicesForSync(serviceClinicId, selectedServices);
-        savedServices = selectedServices.map((service) => {
+        const queuedServices = selectedServices.map((service) => {
           const existing = clinicServices.find(
             (item) =>
               item.type === service.type && item.name === service.name,
           );
           return existing
-            ? { ...existing, default_price: service.default_price }
+            ? { ...service, id: existing.id }
             : {
                 ...service,
                 id: crypto.randomUUID(),
-                clinic_id: serviceClinicId,
               };
         });
+        queueClinicServicesForSync(serviceClinicId, queuedServices);
+        savedServices = queuedServices.map((service) => ({
+          ...service,
+          clinic_id: serviceClinicId,
+        }));
       }
 
       const updatedServices = new Map(
@@ -495,22 +492,30 @@ export default function ClinicSettingsPage() {
     setServiceError("");
     setIsSavingServices(true);
     try {
-      const { error } = await getSupabaseClient()
-        .from("clinic_services")
-        .update({
-          type: service.type,
-          name,
-          default_price: service.default_price,
-          master_id: service.master_id ?? null,
-          name_ar: service.name_ar ?? null,
-          name_en: service.name_en ?? null,
-        })
-        .eq("id", service.id)
-        .eq("clinic_id", serviceClinicId);
-      if (error) throw error;
+      const updatedService = { ...service, name };
+      const canSync = navigator.onLine && isSupabaseConfigured();
+      if (canSync) {
+        const { error } = await getSupabaseClient()
+          .from("clinic_services")
+          .update({
+            type: updatedService.type,
+            name,
+            default_price: updatedService.default_price,
+            master_id: updatedService.master_id ?? null,
+            name_ar: updatedService.name_ar ?? null,
+            name_en: updatedService.name_en ?? null,
+          })
+          .eq("id", service.id)
+          .eq("clinic_id", serviceClinicId);
+        if (error) throw error;
+        clearQueuedClinicServices(serviceClinicId, [updatedService]);
+      } else {
+        queueClinicServicesForSync(serviceClinicId, [updatedService]);
+        setServiceNotice(t("settings.serviceQueuedOffline"));
+      }
 
       const updatedServices = clinicServices
-        .map((item) => (item.id === service.id ? { ...service, name } : item))
+        .map((item) => (item.id === service.id ? updatedService : item))
         .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
       setClinicServices(updatedServices);
       cacheClinicServices(serviceClinicId, updatedServices);
@@ -529,16 +534,23 @@ export default function ClinicSettingsPage() {
     setServiceError("");
     setIsSavingServices(true);
     try {
-      const { error } = await getSupabaseClient()
-        .from("clinic_services")
-        .delete()
-        .eq("id", service.id)
-        .eq("clinic_id", serviceClinicId);
-      if (error) throw error;
+      const canSync = navigator.onLine && isSupabaseConfigured();
+      if (canSync) {
+        const { error } = await getSupabaseClient()
+          .from("clinic_services")
+          .delete()
+          .eq("id", service.id)
+          .eq("clinic_id", serviceClinicId);
+        if (error) throw error;
+        clearQueuedClinicServices(serviceClinicId, [service]);
+      } else {
+        queueClinicServiceDelete(serviceClinicId, service);
+      }
 
       const updatedServices = clinicServices.filter((item) => item.id !== service.id);
       setClinicServices(updatedServices);
       cacheClinicServices(serviceClinicId, updatedServices);
+      if (!canSync) setServiceNotice(t("settings.serviceQueuedOffline"));
     } catch (error) {
       console.error("Unable to delete a clinic service price.", error);
       setServiceError(
@@ -575,6 +587,11 @@ export default function ClinicSettingsPage() {
             {errorMessage}
           </p>
         )}
+        {!isOnline && (
+          <p role="status" className="rounded-lg bg-orange-100 p-3 text-orange-900">
+            {t("settings.profileOffline")}
+          </p>
+        )}
         <form onSubmit={save} className="space-y-4 rounded-xl bg-white p-6 shadow">
           <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
             {t("settings.clinicCodeHint")}{" "}
@@ -594,6 +611,7 @@ export default function ClinicSettingsPage() {
             </span>
             <input
               required
+              disabled={!isOnline}
               maxLength={120}
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -605,6 +623,7 @@ export default function ClinicSettingsPage() {
             <input
               required
               type="tel"
+              disabled={!isOnline}
               maxLength={40}
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
@@ -615,6 +634,7 @@ export default function ClinicSettingsPage() {
             <span className="mb-1 block font-semibold">{t("settings.address")}</span>
             <input
               maxLength={240}
+              disabled={!isOnline}
               value={address}
               onChange={(event) => setAddress(event.target.value)}
               className="w-full rounded-lg border p-2"
@@ -627,12 +647,13 @@ export default function ClinicSettingsPage() {
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
+              disabled={!isOnline}
               onChange={(event) => setLogoFile(event.target.files?.[0] ?? null)}
               className="w-full rounded-lg border p-2"
             />
           </label>
           <button
-            disabled={isSaving}
+            disabled={!isOnline || isSaving}
             className="w-full rounded-lg bg-blue-700 py-3 font-bold text-white disabled:opacity-50"
           >
             {isSaving ? t("settings.saving") : t("settings.save")}

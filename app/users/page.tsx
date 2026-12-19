@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth";
 import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
+import { useOnlineStatus } from "@/lib/use-online-status";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   useLanguage,
@@ -27,12 +28,55 @@ interface UsersResponse {
   error?: string;
 }
 
+function cachedUsersKey(clinicId: string) {
+  return `clinic:${clinicId}:admin-users`;
+}
+
+function isTransientUserLoadError(error: unknown) {
+  if (error instanceof TypeError) return true;
+  if (!error || typeof error !== "object") return false;
+
+  const status = Reflect.get(error, "status");
+  const name = Reflect.get(error, "name");
+  return (
+    name === "FetchError" ||
+    name === "AuthRetryableFetchError" ||
+    (typeof status === "number" &&
+      (status === 408 || status === 425 || status === 429 || status >= 500))
+  );
+}
+
+function readCachedUsers(clinicId: string): User[] | null {
+  const cached = localStorage.getItem(cachedUsersKey(clinicId));
+  if (!cached) return null;
+
+  const parsed: unknown = JSON.parse(cached);
+  if (
+    !Array.isArray(parsed) ||
+    parsed.some(
+      (user) =>
+        !user ||
+        typeof user !== "object" ||
+        typeof user.id !== "string" ||
+        typeof user.username !== "string" ||
+        typeof user.fullName !== "string" ||
+        (user.role !== "admin" && user.role !== "employee") ||
+        typeof user.active !== "boolean",
+    )
+  ) {
+    throw new Error("The cached clinic user list is invalid.");
+  }
+  return parsed as User[];
+}
+
 export default function UsersPage() {
   const router = useRouter();
   const { isNavigating, navigate } = useSafeNavigation();
   const t = useTranslations();
   const { direction } = useLanguage();
+  const isOnline = useOnlineStatus();
   const [users, setUsers] = useState<User[]>([]);
+  const [clinicId, setClinicId] = useState("");
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
@@ -42,21 +86,50 @@ export default function UsersPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  const loadUsers = useCallback(async () => {
-    const { data, error: sessionError } =
-      await getSupabaseClient().auth.getSession();
-    if (sessionError) throw sessionError;
-    const accessToken = data.session?.access_token;
-    if (!accessToken) throw new Error(t("users.sessionExpired"));
-
-    const response = await fetch("/api/admin/users", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    const result = (await response.json()) as UsersResponse;
-    if (!response.ok) {
-      throw new Error(result.error || t("users.loadError"));
+  const loadUsers = useCallback(async (clinicId: string) => {
+    if (!navigator.onLine) {
+      const cachedUsers = readCachedUsers(clinicId);
+      setUsers(cachedUsers ?? []);
+      if (!cachedUsers) setErrorMessage(t("users.offlineCacheMiss"));
+      return;
     }
-    setUsers(result.users ?? []);
+
+    try {
+      const { data, error: sessionError } =
+        await getSupabaseClient().auth.getSession();
+      if (sessionError) throw sessionError;
+      const accessToken = data.session?.access_token;
+      if (!accessToken) throw new Error(t("users.sessionExpired"));
+
+      const response = await fetch("/api/admin/users", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!response.ok) {
+        if (response.status >= 500) {
+          const cachedUsers = readCachedUsers(clinicId);
+          if (cachedUsers) {
+            setUsers(cachedUsers);
+            return;
+          }
+        }
+        const result = (await response.json()) as UsersResponse;
+        throw new Error(result.error || t("users.loadError"));
+      }
+      const result = (await response.json()) as UsersResponse;
+      const nextUsers = result.users ?? [];
+      setUsers(nextUsers);
+      setErrorMessage("");
+      localStorage.setItem(cachedUsersKey(clinicId), JSON.stringify(nextUsers));
+    } catch (error) {
+      if (isTransientUserLoadError(error)) {
+        const cachedUsers = readCachedUsers(clinicId);
+        if (cachedUsers) {
+          setUsers(cachedUsers);
+          return;
+        }
+      }
+      throw error;
+    }
   }, [t]);
 
   useEffect(() => {
@@ -70,8 +143,9 @@ export default function UsersPage() {
           return;
         }
         cacheProfile(profile);
+        setClinicId(profile.clinicId);
         try {
-          await loadUsers();
+          await loadUsers(profile.clinicId);
         } catch (error) {
           if (active) {
             setErrorMessage(
@@ -94,6 +168,10 @@ export default function UsersPage() {
 
   const handleAddUser = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!navigator.onLine) {
+      setErrorMessage(t("connection.readOnly"));
+      return;
+    }
     if (password !== confirmPassword) {
       setErrorMessage(t("users.passwordMismatch"));
       return;
@@ -125,7 +203,7 @@ export default function UsersPage() {
         throw new Error(result.error || t("users.invitationError"));
       }
 
-      await loadUsers();
+      await loadUsers(clinicId);
       setUsername("");
       setFullName("");
       setPassword("");
@@ -141,6 +219,10 @@ export default function UsersPage() {
   };
 
   const deleteUser = async (user: User) => {
+    if (!navigator.onLine) {
+      setErrorMessage(t("connection.readOnly"));
+      return;
+    }
     if (
       !confirm(`${t("users.deleteConfirm")} ${user.fullName || user.username}?`)
     ) {
@@ -216,11 +298,20 @@ export default function UsersPage() {
             {errorMessage}
           </p>
         )}
+        {!isOnline && (
+          <p role="status" className="rounded-lg bg-orange-100 p-3 text-orange-900">
+            {t("connection.readOnly")}
+          </p>
+        )}
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
           <div className="h-fit rounded-xl bg-white p-6 shadow-md">
             <h2 className="mb-4 text-xl font-bold">{t("users.createTitle")}</h2>
-            <form onSubmit={handleAddUser} className="space-y-4">
+            <form onSubmit={handleAddUser}>
+              <fieldset
+                disabled={!isOnline}
+                className="space-y-4 disabled:opacity-70"
+              >
               <div>
                 <label className="mb-1 block font-semibold text-gray-700">
                   {t("users.fullName")}
@@ -280,11 +371,12 @@ export default function UsersPage() {
               </div>
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={!isOnline || isSaving || isLoading}
                 className="w-full rounded-lg bg-blue-600 py-2 font-bold text-white disabled:opacity-50"
               >
                 {isSaving ? t("users.creating") : t("users.create")}
               </button>
+              </fieldset>
             </form>
           </div>
 
@@ -325,6 +417,7 @@ export default function UsersPage() {
                         <td className="p-3">
                           {user.role === "employee" && (
                             <button
+                              disabled={!isOnline}
                               onClick={() => void deleteUser(user)}
                               className="text-red-500 hover:underline"
                             >

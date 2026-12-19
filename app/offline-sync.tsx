@@ -5,8 +5,14 @@ import {
   getPendingChangesCount,
   syncClinicData,
 } from "@/lib/clinic-sync";
+import { getCachedProfile } from "@/lib/auth";
+import {
+  getPendingClinicServicesCount,
+  syncPendingClinicServices,
+} from "@/lib/clinic-services";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { useTranslations } from "@/components/LanguageProvider";
+import { useOnlineStatus } from "@/lib/use-online-status";
 
 type SyncStatus =
   | "idle"
@@ -29,7 +35,7 @@ let syncRequestedWhileRunning = false;
 const syncListeners = new Set<() => void>();
 const offlineSnapshot: SyncState = { status: "offline", message: "" };
 const idleSnapshot: SyncState = { status: "idle", message: "" };
-const rateLimitRetryDelays = [2000, 4000, 8000] as const;
+const retryDelays = [1000, 2000, 4000, 8000, 16000, 30000] as const;
 
 function getSnapshot() {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -89,19 +95,36 @@ function isRateLimitedError(error: unknown) {
   );
 }
 
+function isRetryableSyncError(error: unknown) {
+  if (isRateLimitedError(error) || error instanceof TypeError) return true;
+  if (!error || typeof error !== "object") return false;
+
+  const status = Reflect.get(error, "status");
+  const name = Reflect.get(error, "name");
+  return (
+    name === "FetchError" ||
+    (typeof status === "number" &&
+      [408, 425].includes(status)) ||
+    (typeof status === "number" && status >= 500)
+  );
+}
+
 async function syncWithRateLimitRetry() {
   let retryIndex = 0;
 
   while (navigator.onLine) {
     try {
-      return await syncClinicData();
+      const synced = await syncClinicData();
+      const clinicId = localStorage.getItem("clinic:active-id");
+      if (synced && clinicId) {
+        await syncPendingClinicServices(clinicId);
+      }
+      return synced;
     } catch (error) {
-      if (!isRateLimitedError(error)) throw error;
+      if (!isRetryableSyncError(error)) throw error;
 
       const delay =
-        rateLimitRetryDelays[
-          Math.min(retryIndex, rateLimitRetryDelays.length - 1)
-        ] ?? 8000;
+        retryDelays[Math.min(retryIndex, retryDelays.length - 1)] ?? 30000;
       retryIndex += 1;
       updateSyncState("rate-limited");
       await new Promise<void>((resolve) => window.setTimeout(resolve, delay));
@@ -194,6 +217,63 @@ function getStatusText(
     default:
       return "";
   }
+}
+
+function subscribeToPendingCount(listener: () => void) {
+  window.addEventListener("clinic-sync-needed", listener);
+  window.addEventListener("clinic-data-updated", listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener("clinic-sync-needed", listener);
+    window.removeEventListener("clinic-data-updated", listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function getPendingCountSnapshot() {
+  const profile = getCachedProfile();
+  return (
+    getPendingChangesCount() +
+    (profile ? getPendingClinicServicesCount(profile.clinicId) : 0)
+  );
+}
+
+function getPendingCountServerSnapshot() {
+  return 0;
+}
+
+export function OfflineStatusBadge() {
+  const isOnline = useOnlineStatus();
+  const pendingCount = useSyncExternalStore(
+    subscribeToPendingCount,
+    getPendingCountSnapshot,
+    getPendingCountServerSnapshot,
+  );
+  const t = useTranslations();
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+      <span
+        className={`rounded-full px-3 py-1 font-semibold ${
+          isOnline
+            ? "bg-green-100 text-green-800"
+            : "bg-orange-100 text-orange-900"
+        }`}
+      >
+        {isOnline ? t("connection.online") : t("connection.offline")}
+      </span>
+      {!isOnline && (
+        <span className="rounded-full bg-gray-100 px-3 py-1 font-semibold text-gray-700">
+          {t("connection.offlineMode")}
+        </span>
+      )}
+      {pendingCount > 0 && (
+        <span className="rounded-full bg-amber-100 px-3 py-1 font-semibold text-amber-900">
+          {t("sync.pendingChanges", { count: pendingCount })}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export default function OfflineSync() {

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import OfflineSync from "./offline-sync";
+import OfflineSync, { OfflineStatusBadge } from "./offline-sync";
 import ServiceWorkerRegister from "./service-worker-register";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { LanguageProvider } from "@/components/LanguageProvider";
@@ -35,7 +35,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <LanguageProvider>
           <NavigationLoadingProvider>
-            <header className="sticky top-0 z-50 flex w-full justify-end border-b border-gray-200 bg-white/95 px-4 py-2 shadow-sm print:hidden">
+            <header className="sticky top-0 z-50 flex w-full flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white/95 px-4 py-2 shadow-sm print:hidden">
+              <OfflineStatusBadge />
               <LanguageSwitcher />
             </header>
             <LoadingOverlay />

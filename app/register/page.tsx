@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "@/components/LanguageProvider";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
+import { useOnlineStatus } from "@/lib/use-online-status";
 
 interface RegistrationResponse {
   error?: string;
@@ -21,6 +22,7 @@ async function fileToBase64(file: File) {
 export default function RegisterPage() {
   const t = useTranslations();
   const { isNavigating, navigate } = useSafeNavigation();
+  const isOnline = useOnlineStatus();
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -40,6 +42,10 @@ export default function RegisterPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage("");
+    if (!navigator.onLine) {
+      setErrorMessage(t("connection.readOnly"));
+      return;
+    }
     if (password !== confirmPassword) {
       setErrorMessage(t("register.passwordMismatch"));
       return;
@@ -94,6 +100,11 @@ export default function RegisterPage() {
     <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
       <div className="bg-white p-8 rounded-xl shadow-xl w-full max-w-lg">
         <h1 className="text-2xl font-bold text-center text-blue-600 mb-6">{t("register.title")}</h1>
+        {!isOnline && (
+          <p role="status" className="mb-4 rounded-lg bg-orange-100 p-3 text-orange-900">
+            {t("connection.readOnly")}
+          </p>
+        )}
 
         <form onSubmit={handleRegister} className="space-y-4">
           <h2 className="text-lg font-semibold text-gray-700 border-b pb-2">{t("register.clinicDetails")}</h2>
@@ -162,7 +173,7 @@ export default function RegisterPage() {
           {errorMessage && (
             <p role="alert" className="text-sm text-red-700">{errorMessage}</p>
           )}
-          <button type="submit" disabled={loading || isNavigating} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg mt-4 transition">
+          <button type="submit" disabled={!isOnline || loading || isNavigating} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg mt-4 transition disabled:opacity-50">
             {loading ? t("register.loading") : t("register.submit")}
           </button>
         </form>

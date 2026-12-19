@@ -1,6 +1,8 @@
 import { getSupabaseClient } from "@/lib/supabase";
 
 const PROFILE_CACHE_KEY = "clinic:auth-profile";
+const PROFILE_CACHE_TIME_KEY = "clinic:auth-profile-validated-at";
+const PROFILE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface AppProfile {
   id: string;
@@ -161,7 +163,24 @@ export function getCachedProfile(): AppProfile | null {
   const cached = localStorage.getItem(PROFILE_CACHE_KEY);
   if (!cached) return null;
 
-  const profile: unknown = JSON.parse(cached);
+  const cachedAt = Number(localStorage.getItem(PROFILE_CACHE_TIME_KEY));
+  if (
+    !Number.isFinite(cachedAt) ||
+    cachedAt <= 0 ||
+    Date.now() - cachedAt < 0 ||
+    Date.now() - cachedAt > PROFILE_CACHE_TTL_MS
+  ) {
+    clearCachedProfile();
+    return null;
+  }
+
+  let profile: unknown;
+  try {
+    profile = JSON.parse(cached);
+  } catch {
+    clearCachedProfile();
+    return null;
+  }
   if (
     !profile ||
     typeof profile !== "object" ||
@@ -203,8 +222,11 @@ export function getCachedProfile(): AppProfile | null {
   };
 }
 
-export function cacheProfile(profile: AppProfile) {
+export function cacheProfile(profile: AppProfile, validatedOnline = false) {
   localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
+  if (validatedOnline) {
+    localStorage.setItem(PROFILE_CACHE_TIME_KEY, String(Date.now()));
+  }
   localStorage.setItem("clinic:active-id", profile.clinicId);
   localStorage.setItem("userRole", profile.role);
   localStorage.setItem("userName", profile.fullName);
@@ -214,6 +236,7 @@ export function clearCachedProfile() {
   profileRequestVersion += 1;
   currentProfileRequest = null;
   localStorage.removeItem(PROFILE_CACHE_KEY);
+  localStorage.removeItem(PROFILE_CACHE_TIME_KEY);
   localStorage.removeItem("clinic:active-id");
   localStorage.removeItem("userRole");
   localStorage.removeItem("userName");
@@ -382,7 +405,9 @@ async function loadCurrentProfile(
       seatCount: workspace.seat_count,
       subscriptionPeriodEnd: workspace.subscription_period_end,
     };
-    if (requestVersion === profileRequestVersion) cacheProfile(currentProfile);
+    if (requestVersion === profileRequestVersion) {
+      cacheProfile(currentProfile, true);
+    }
     return currentProfile;
   } catch (error) {
     if (isUnauthenticatedAuthError(error)) {

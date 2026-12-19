@@ -63,6 +63,7 @@ export default function DoctorsPage() {
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [profileError, setProfileError] = useState("");
   const [room, setRoom] = useState("");
+  const [editingDoctorId, setEditingDoctorId] = useState<string | null>(null);
 
   // حالات الإدخال
   const [name, setName] = useState("");
@@ -100,15 +101,25 @@ export default function DoctorsPage() {
     };
   }, [router, t]);
 
-  const handleAddDoctor = (e: React.FormEvent) => {
+  const resetDoctorForm = () => {
+    setName("");
+    setSpecialty("باطنة عامة");
+    setPhone("");
+    setPrice("");
+    setRoom("");
+    setIsEmergency(false);
+    setEditingDoctorId(null);
+  };
+
+  const handleSaveDoctor = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !price) {
       alert(t("doctors.required"));
       return;
     }
 
-    const newDoctor: Doctor = {
-      id: crypto.randomUUID(),
+    const savedDoctor: Doctor = {
+      id: editingDoctorId ?? crypto.randomUUID(),
       name,
       specialty,
       phone,
@@ -117,16 +128,24 @@ export default function DoctorsPage() {
       is_emergency: isEmergency,
     };
 
-    const updated = [...doctors, newDoctor];
+    const updated = editingDoctorId
+      ? doctors.map((doctor) =>
+          doctor.id === editingDoctorId ? savedDoctor : doctor,
+        )
+      : [...doctors, savedDoctor];
     setDoctors(updated);
     saveLocalRecords("doctors", updated);
+    resetDoctorForm();
+  };
 
-    // تفريغ الحقول
-    setName("");
-    setPhone("");
-    setPrice("");
-    setRoom("");
-    setIsEmergency(false);
+  const editDoctor = (doctor: Doctor) => {
+    setEditingDoctorId(doctor.id);
+    setName(doctor.name);
+    setSpecialty(doctor.specialty);
+    setPhone(doctor.phone);
+    setPrice(String(doctor.price));
+    setRoom(doctor.room);
+    setIsEmergency(Boolean(doctor.is_emergency));
   };
 
   const deleteDoctor = (id: string) => {
@@ -134,6 +153,7 @@ export default function DoctorsPage() {
       const updated = doctors.filter((d) => d.id !== id);
       setDoctors(updated);
       saveLocalRecords("doctors", updated);
+      if (editingDoctorId === id) resetDoctorForm();
     }
   };
 
@@ -175,8 +195,10 @@ export default function DoctorsPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* نموذج الإضافة */}
           <div className="bg-white p-6 rounded-xl shadow-md h-fit">
-            <h2 className="text-xl font-bold mb-4">{t("doctors.addTitle")}</h2>
-            <form onSubmit={handleAddDoctor} className="space-y-4">
+            <h2 className="text-xl font-bold mb-4">
+              {editingDoctorId ? t("doctors.editTitle") : t("doctors.addTitle")}
+            </h2>
+            <form onSubmit={handleSaveDoctor} className="space-y-4">
               <div>
                 <label className="block text-gray-700 font-semibold mb-1">
                   {t("doctors.name")}
@@ -282,8 +304,17 @@ export default function DoctorsPage() {
                 type="submit"
                 className="w-full bg-blue-600 text-white font-bold py-2 rounded-lg"
               >
-                {t("doctors.save")}
+                {editingDoctorId ? t("doctors.update") : t("doctors.save")}
               </button>
+              {editingDoctorId && (
+                <button
+                  type="button"
+                  onClick={resetDoctorForm}
+                  className="w-full rounded-lg border py-2 font-semibold"
+                >
+                  {t("common.cancel")}
+                </button>
+              )}
             </form>
           </div>
 
@@ -319,6 +350,13 @@ export default function DoctorsPage() {
                         {doc.is_emergency ? t("doctors.emergencyYes") : t("doctors.emergencyNo")}
                       </td>
                       <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={() => editDoctor(doc)}
+                          className="me-3 text-blue-600 hover:underline"
+                        >
+                          {t("doctors.edit")}
+                        </button>
                         <button
                           onClick={() => deleteDoctor(doc.id)}
                           className="text-red-500 hover:underline"

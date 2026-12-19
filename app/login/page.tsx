@@ -18,6 +18,7 @@ import {
 import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useNavigationLoading } from "@/lib/navigation-context";
+import { useOnlineStatus } from "@/lib/use-online-status";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { isSubscriptionUsable } from "@/lib/subscription";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
@@ -64,6 +65,7 @@ export default function LoginPage() {
   const t = useTranslations();
   const { language } = useLanguage();
   const { isNavigating, navigate } = useSafeNavigation();
+  const isOnline = useOnlineStatus();
   const { beginLoading } = useNavigationLoading();
   const [clinicCode, setClinicCode] = useState("");
   const [usernameOrEmail, setUsernameOrEmail] = useState("");
@@ -192,6 +194,10 @@ export default function LoginPage() {
   const handleForgotCode = async (event: React.FormEvent) => {
     event.preventDefault();
     setRecoveryError("");
+    if (!navigator.onLine) {
+      setRecoveryError(t("connection.readOnly"));
+      return;
+    }
     setIsRecoveringCode(true);
     try {
       const response = await fetch("/api/auth/forgot-code", {
@@ -265,7 +271,7 @@ export default function LoginPage() {
           </label>
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={!isOnline || isSubmitting}
             className="w-full rounded-lg bg-blue-700 py-3 font-bold text-white disabled:opacity-50"
           >
             {isSubmitting ? t("login.checking") : t("login.submit")}
@@ -273,6 +279,7 @@ export default function LoginPage() {
         </form>
         <button
           type="button"
+          disabled={!isOnline}
           onClick={() => {
             setRecoveryError("");
             setIsForgotCodeOpen(true);
@@ -353,7 +360,7 @@ export default function LoginPage() {
               )}
               <button
                 type="submit"
-                disabled={isRecoveringCode}
+                disabled={!isOnline || isRecoveringCode}
                 className="w-full rounded-lg bg-blue-700 py-2 font-bold text-white disabled:opacity-50"
               >
                 {isRecoveringCode ? t("login.sending") : t("login.sendCode")}

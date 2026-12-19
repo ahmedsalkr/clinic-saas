@@ -2,6 +2,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const staticDirectory = path.resolve(".next", "static");
+const publicDirectory = path.resolve("public");
 const outputFile = path.resolve("public", "clinic-precache-manifest.js");
 const buildId = (await readFile(path.resolve(".next", "BUILD_ID"), "utf8")).trim();
 const extensions = new Set([
@@ -38,9 +39,17 @@ async function collectFiles(directory) {
   return files;
 }
 
-const assets = (await collectFiles(staticDirectory))
-  .map((file) => `/_next/static/${path.relative(staticDirectory, file).split(path.sep).join("/")}`)
-  .sort();
+const nextAssets = (await collectFiles(staticDirectory)).map(
+  (file) =>
+    `/_next/static/${path.relative(staticDirectory, file).split(path.sep).join("/")}`,
+);
+const publicAssets = (await collectFiles(publicDirectory))
+  .filter((file) => path.basename(file) !== "sw.js")
+  .map(
+    (file) =>
+      `/${path.relative(publicDirectory, file).split(path.sep).join("/")}`,
+  );
+const assets = [...new Set([...nextAssets, ...publicAssets])].sort();
 
 const output = [
   `self.__CLINIC_BUILD_ID__ = ${JSON.stringify(buildId)};`,
