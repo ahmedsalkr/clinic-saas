@@ -230,6 +230,9 @@ export function cacheProfile(profile: AppProfile, validatedOnline = false) {
   localStorage.setItem("clinic:active-id", profile.clinicId);
   localStorage.setItem("userRole", profile.role);
   localStorage.setItem("userName", profile.fullName);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("clinic-profile-changed"));
+  }
 }
 
 export function clearCachedProfile() {
@@ -241,6 +244,9 @@ export function clearCachedProfile() {
   localStorage.removeItem("userRole");
   localStorage.removeItem("userName");
   localStorage.removeItem("loginTime");
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("clinic-profile-changed"));
+  }
 }
 
 export function getCurrentProfile(forceRefresh = false): Promise<AppProfile | null> {

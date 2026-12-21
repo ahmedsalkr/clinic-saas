@@ -38,6 +38,7 @@ import {
   useLanguage,
   useTranslations,
 } from "@/components/LanguageProvider";
+import PersistentJsonControls from "@/components/PersistentJsonControls";
 import {
   createClinicBackup,
   MAX_CLINIC_BACKUP_SIZE,
@@ -132,6 +133,7 @@ export default function ClinicSettingsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [serviceClinicId, setServiceClinicId] = useState("");
+  const [serviceUserId, setServiceUserId] = useState("");
   const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
   const [customServiceForms, setCustomServiceForms] = useState<
     Record<ClinicServiceType, CustomServiceFormValues>
@@ -167,6 +169,7 @@ export default function ClinicSettingsPage() {
         }
         cacheProfile(profile);
         setServiceClinicId(profile.clinicId);
+        setServiceUserId(profile.id);
         setClinicCode(profile.clinicCode);
         setName(profile.clinicName);
         setPhone(profile.clinicPhone);
@@ -718,6 +721,12 @@ export default function ClinicSettingsPage() {
             />
           </div>
         </section>
+        {serviceClinicId && serviceUserId && (
+          <PersistentJsonControls
+            clinicId={serviceClinicId}
+            userId={serviceUserId}
+          />
+        )}
         <form onSubmit={save} className="space-y-4 rounded-xl bg-white p-6 shadow">
           <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
             {t("settings.clinicCodeHint")}{" "}

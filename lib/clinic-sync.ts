@@ -202,6 +202,7 @@ export function saveLocalRecords(
 
   writeOutbox(outbox);
   signalSyncNeeded();
+  window.dispatchEvent(new Event("clinic-local-data-changed"));
   return next;
 }
 
@@ -289,6 +290,7 @@ export function queueLegacyDataMigration() {
   }
   localStorage.removeItem(LEGACY_MIGRATION_KEY);
   signalSyncNeeded();
+  window.dispatchEvent(new Event("clinic-local-data-changed"));
 }
 
 export function isLegacyMigrationPending() {

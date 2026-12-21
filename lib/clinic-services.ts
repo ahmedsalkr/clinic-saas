@@ -169,6 +169,7 @@ export function cacheClinicServices(
 ) {
   if (typeof window === "undefined") return;
   localStorage.setItem(cacheKey(clinicId), JSON.stringify(services));
+  window.dispatchEvent(new Event("clinic-local-data-changed"));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -320,6 +321,7 @@ export function queueClinicServicesForSync(
   }
   localStorage.setItem(pendingKey(clinicId), JSON.stringify(pending));
   window.dispatchEvent(new Event("clinic-sync-needed"));
+  window.dispatchEvent(new Event("clinic-local-data-changed"));
 }
 
 export function queueClinicServiceDelete(
@@ -336,6 +338,7 @@ export function queueClinicServiceDelete(
   });
   localStorage.setItem(pendingKey(clinicId), JSON.stringify(pending));
   window.dispatchEvent(new Event("clinic-sync-needed"));
+  window.dispatchEvent(new Event("clinic-local-data-changed"));
 }
 
 export function clearQueuedClinicServices(

@@ -120,6 +120,7 @@ export default function UsersPage() {
       setUsers(nextUsers);
       setErrorMessage("");
       localStorage.setItem(cachedUsersKey(clinicId), JSON.stringify(nextUsers));
+      window.dispatchEvent(new Event("clinic-local-data-changed"));
     } catch (error) {
       if (isTransientUserLoadError(error)) {
         const cachedUsers = readCachedUsers(clinicId);

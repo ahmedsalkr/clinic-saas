@@ -6,6 +6,7 @@ import ServiceWorkerRegister from "./service-worker-register";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import AuthSessionListener from "@/components/AuthSessionListener";
+import PersistentJsonAutoSync from "@/components/PersistentJsonAutoSync";
 import SubscriptionGate from "@/components/SubscriptionGate";
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { NavigationLoadingProvider } from "@/lib/navigation-context";
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <AuthSessionListener />
             <ServiceWorkerRegister />
             <OfflineSync />
+            <PersistentJsonAutoSync />
             <SubscriptionGate>{children}</SubscriptionGate>
           </NavigationLoadingProvider>
         </LanguageProvider>
