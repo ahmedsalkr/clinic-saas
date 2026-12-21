@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   downloadExcelFile,
   getPersistentExcelFileName,
   isPersistentExcelFileActive,
   pickAndSaveExcelFile,
+  restorePersistentExcelFile,
+  resumePersistentExcelFile,
   subscribePersistentExcelFileChanges,
   supportsPersistentExcelFiles,
+  updatePersistentExcelFile,
   unlinkPersistentExcelFile,
 } from "@/lib/excel-persistent";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
@@ -37,14 +40,23 @@ export default function PersistentExcelControls({
   const [linkedFileName, setLinkedFileName] = useState("");
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
+  const [permissionStatus, setPermissionStatus] = useState<
+    "granted" | "prompt" | "denied" | "missing"
+  >("missing");
+  const latestData = useRef(data);
 
   useEffect(() => {
+    latestData.current = data;
+  }, [data]);
+
+  useEffect(() => {
+    let active = true;
     const refreshLink = () => {
       setLinkedFileName(getPersistentExcelFileName(fileName, scopeKey));
     };
     refreshLink();
 
-    return subscribePersistentExcelFileChanges((event) => {
+    const unsubscribe = subscribePersistentExcelFileChanges((event) => {
       if (event.fileName !== fileName || event.scopeKey !== scopeKey) return;
       refreshLink();
       if (event.status === "updated") {
@@ -57,10 +69,56 @@ export default function PersistentExcelControls({
         setMessage(t("excel.unlinked"));
         setMessageIsError(false);
       } else if (event.status === "linked") {
+        setPermissionStatus("granted");
         setMessage(t("excel.linked"));
         setMessageIsError(false);
+      } else if (event.status === "resumed") {
+        setPermissionStatus("granted");
+        setMessage(t("excel.resumed"));
+        setMessageIsError(false);
+      } else if (event.status === "permission-prompt") {
+        setPermissionStatus("prompt");
+      } else if (event.status === "permission-denied") {
+        setPermissionStatus("denied");
       }
     });
+
+    void restorePersistentExcelFile(fileName, scopeKey)
+      .then(async (status) => {
+        if (!active) return;
+        setPermissionStatus(status);
+        refreshLink();
+        if (status === "prompt") {
+          setMessage(t("excel.permissionNeeded"));
+          setMessageIsError(false);
+        }
+        if (status === "denied") {
+          setMessage(t("excel.relinkRequired"));
+          setMessageIsError(false);
+        }
+        const currentData = latestData.current;
+        if (status === "granted" && currentData.length > 0) {
+          try {
+            await updatePersistentExcelFile(currentData, fileName, scopeKey);
+          } catch (error) {
+            console.error("Unable to resume the persistent Excel file.", error);
+            setMessage(t("excel.autoUpdateFailed"));
+            setMessageIsError(true);
+          }
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Unable to restore the persistent Excel file.", error);
+        if (active) {
+          setMessage(t("excel.saveFailed"));
+          setMessageIsError(true);
+        }
+      });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [fileName, scopeKey, t]);
 
   const pickPersistentFile = async () => {
@@ -76,6 +134,7 @@ export default function PersistentExcelControls({
       setMessage(
         result.supported ? t("excel.linked") : t("excel.unsupported"),
       );
+      setPermissionStatus(result.supported ? "granted" : "missing");
     } catch (error) {
       if (
         error &&
@@ -104,11 +163,50 @@ export default function PersistentExcelControls({
   };
 
   const unlinkFile = () => {
-    unlinkPersistentExcelFile(fileName, scopeKey);
-    setLinkedFileName("");
+    void unlinkPersistentExcelFile(fileName, scopeKey)
+      .then(() => {
+        setLinkedFileName("");
+        setPermissionStatus("missing");
+      })
+      .catch((error: unknown) => {
+        console.error("Unable to unlink the persistent Excel file.", error);
+        setMessage(t("excel.saveFailed"));
+        setMessageIsError(true);
+      });
   };
+
+  const resumeSaving = async () => {
+    setMessage("");
+    setMessageIsError(false);
+    try {
+      const status = await resumePersistentExcelFile(fileName, scopeKey);
+      setPermissionStatus(status);
+      if (status === "granted") {
+        if (data.length > 0) {
+          await updatePersistentExcelFile(data, fileName, scopeKey);
+        }
+        setMessage(t("excel.resumed"));
+      } else if (status === "denied") {
+        setMessage(t("excel.relinkRequired"));
+      } else {
+        setMessage(t("excel.permissionNeeded"));
+      }
+    } catch (error) {
+      console.error("Unable to resume the persistent Excel file.", error);
+      setMessage(t("excel.saveFailed"));
+      setMessageIsError(true);
+    }
+  };
+
   const visibleMessage =
-    message || (!isSupported ? t("excel.unsupported") : "");
+    message ||
+    (permissionStatus === "prompt"
+      ? t("excel.permissionNeeded")
+      : permissionStatus === "denied"
+        ? t("excel.relinkRequired")
+        : !isSupported
+          ? t("excel.unsupported")
+          : "");
 
   return (
     <section
@@ -132,7 +230,11 @@ export default function PersistentExcelControls({
         </button>
       </div>
       {linkedFileName && (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-green-800">
+        <div
+          className={`flex flex-wrap items-center gap-2 text-sm ${
+            permissionStatus === "granted" ? "text-green-800" : "text-amber-800"
+          }`}
+        >
           <span role="status">
             {t("excel.activeFile", { name: linkedFileName })}
           </span>
@@ -144,6 +246,15 @@ export default function PersistentExcelControls({
             {t("excel.unlink")}
           </button>
         </div>
+      )}
+      {permissionStatus === "prompt" && (
+        <button
+          type="button"
+          onClick={() => void resumeSaving()}
+          className="rounded-lg border border-blue-700 px-3 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50"
+        >
+          {t("excel.resumeButton")}
+        </button>
       )}
       {visibleMessage && (
         <p

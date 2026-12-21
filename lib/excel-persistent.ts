@@ -1,19 +1,15 @@
 import * as XLSX from "xlsx";
+import {
+  deleteFileHandle,
+  getFileHandle,
+  saveFileHandle,
+  type FileHandleKey,
+  type PersistentFileHandle,
+} from "@/lib/file-handle-store";
 
 const EXCEL_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const CHANGE_EVENT = "persistent-excel-file-change";
-
-interface WritableFile {
-  write(data: Blob): Promise<void>;
-  close(): Promise<void>;
-  abort?: () => Promise<void>;
-}
-
-interface PersistentFileHandle {
-  name: string;
-  createWritable(): Promise<WritableFile>;
-}
 
 interface SaveFilePickerOptions {
   suggestedName: string;
@@ -30,17 +26,41 @@ interface FilePickerWindow extends Window {
   ) => Promise<PersistentFileHandle>;
 }
 
+export type PersistentExcelPermissionStatus =
+  | "granted"
+  | "prompt"
+  | "denied"
+  | "missing";
+
 export interface PersistentExcelFileEvent {
   fileName: string;
   scopeKey: string;
-  status: "linked" | "unlinked" | "updated" | "error";
+  status:
+    | "linked"
+    | "unlinked"
+    | "updated"
+    | "error"
+    | "permission-prompt"
+    | "permission-denied"
+    | "resumed";
 }
 
 const fileHandles = new Map<string, PersistentFileHandle>();
+const storedFileHandles = new Map<string, PersistentFileHandle>();
 let mostRecentFileKey: string | null = null;
 
 function getFileKey(fileName: string, scopeKey: string) {
   return `${scopeKey}\u0000${fileName}`;
+}
+
+function getFileHandleKey(fileName: string, scopeKey: string): FileHandleKey {
+  const separator = scopeKey.indexOf(":");
+  const clinicId =
+    separator === -1 ? scopeKey : scopeKey.slice(0, separator);
+  const userId =
+    separator === -1 ? "default" : scopeKey.slice(separator + 1);
+  const dataset = fileName.replace(/\.xlsx$/i, "");
+  return { clinicId, userId, dataset };
 }
 
 function createWorkbook(data: readonly object[]) {
@@ -125,7 +145,72 @@ export function getPersistentExcelFileName(
   fileName: string,
   scopeKey: string,
 ) {
-  return fileHandles.get(getFileKey(fileName, scopeKey))?.name ?? "";
+  const key = getFileKey(fileName, scopeKey);
+  return (
+    fileHandles.get(key)?.name ?? storedFileHandles.get(key)?.name ?? ""
+  );
+}
+
+export async function restorePersistentExcelFile(
+  fileName: string,
+  scopeKey: string,
+): Promise<PersistentExcelPermissionStatus> {
+  if (!supportsPersistentExcelFiles()) return "missing";
+
+  const key = getFileKey(fileName, scopeKey);
+  const handle = await getFileHandle(getFileHandleKey(fileName, scopeKey));
+  if (!handle) return "missing";
+
+  const persistentHandle = handle;
+  storedFileHandles.set(key, persistentHandle);
+  const permission =
+    (await persistentHandle.queryPermission?.({ mode: "readwrite" })) ??
+    "prompt";
+
+  if (permission === "granted") {
+    fileHandles.set(key, persistentHandle);
+    mostRecentFileKey = key;
+  } else {
+    fileHandles.delete(key);
+  }
+
+  return permission;
+}
+
+export async function resumePersistentExcelFile(
+  fileName: string,
+  scopeKey: string,
+): Promise<PersistentExcelPermissionStatus> {
+  const key = getFileKey(fileName, scopeKey);
+  let handle = storedFileHandles.get(key);
+  if (!handle) {
+    const storedHandle = await getFileHandle(
+      getFileHandleKey(fileName, scopeKey),
+    );
+    if (!storedHandle) return "missing";
+    handle = storedHandle;
+    storedFileHandles.set(key, handle);
+  }
+
+  if (!handle.requestPermission) {
+    throw new Error("This browser cannot request file access permission.");
+  }
+
+  const permission = await handle.requestPermission({ mode: "readwrite" });
+  if (permission === "granted") {
+    fileHandles.set(key, handle);
+    mostRecentFileKey = key;
+    notifyFileChange(fileName, scopeKey, "resumed");
+  } else {
+    fileHandles.delete(key);
+    notifyFileChange(
+      fileName,
+      scopeKey,
+      permission === "denied" ? "permission-denied" : "permission-prompt",
+    );
+  }
+
+  return permission;
 }
 
 export function downloadExcelFile(
@@ -160,10 +245,12 @@ export async function pickAndSaveExcelFile(
     ],
     excludeAcceptAllOption: true,
   });
+  await saveFileHandle(getFileHandleKey(fileName, scopeKey), handle);
   await writeWorkbook(handle, data);
 
   const key = getFileKey(fileName, scopeKey);
   fileHandles.set(key, handle);
+  storedFileHandles.set(key, handle);
   mostRecentFileKey = key;
   notifyFileChange(fileName, scopeKey, "linked");
   return { supported: true, fileName: handle.name };
@@ -198,12 +285,14 @@ export async function updatePersistentExcelFile(
   }
 }
 
-export function unlinkPersistentExcelFile(
+export async function unlinkPersistentExcelFile(
   fileName: string,
   scopeKey: string,
 ) {
   const key = getFileKey(fileName, scopeKey);
-  const wasLinked = fileHandles.delete(key);
+  await deleteFileHandle(getFileHandleKey(fileName, scopeKey));
+  const wasLinked = fileHandles.delete(key) || storedFileHandles.has(key);
+  storedFileHandles.delete(key);
   if (mostRecentFileKey === key) mostRecentFileKey = null;
   if (wasLinked) notifyFileChange(fileName, scopeKey, "unlinked");
   return wasLinked;
