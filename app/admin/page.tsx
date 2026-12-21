@@ -10,6 +10,7 @@ import { readLocalRecords, saveLocalRecords } from "@/lib/clinic-sync";
 import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
+import { getLocalDateString } from "@/lib/utils";
 import { labTests, medicalSupplies } from "@/lib/medical-data";
 import PersistentExcelControls from "@/components/PersistentExcelControls";
 import {
@@ -159,7 +160,7 @@ export default function AdminDashboard() {
           navigateTo("/login", () => router.replace("/login"));
           return;
         }
-        const todayIso = new Date().toISOString().split("T")[0];
+        const todayIso = getLocalDateString();
         setStartDate(todayIso);
         setEndDate(todayIso);
         cacheProfile(profile);
@@ -217,7 +218,7 @@ export default function AdminDashboard() {
       name: expenseName,
       amount: Number(expenseAmount),
       reason: expenseReason,
-      date: now.toISOString().split("T")[0], // سيحفظ التاريخ بصيغة 2026-11-24
+      date: getLocalDateString(now),
       time: now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
       addedBy: userName,
       paymentMethod: expensePaymentMethod,

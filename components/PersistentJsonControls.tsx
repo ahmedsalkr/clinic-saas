@@ -15,6 +15,7 @@ import {
   type JsonPermissionStatus,
 } from "@/lib/json-persistent";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
+import { getLocalDateString } from "@/lib/utils";
 
 interface PersistentJsonControlsProps {
   clinicId: string;
@@ -109,7 +110,7 @@ export default function PersistentJsonControls({
         createBackupContent,
         clinicId,
         userId,
-        `clinic-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        `clinic-backup-${getLocalDateString()}.json`,
       );
       setPermissionStatus(result.supported ? "granted" : "missing");
       setLinkedFileName(
@@ -141,7 +142,7 @@ export default function PersistentJsonControls({
       const content = await createBackupContent();
       downloadJsonFile(
         content,
-        `clinic-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        `clinic-backup-${getLocalDateString()}.json`,
       );
       setMessage(t("settings.backupJsonDownloaded"));
     } catch (error) {

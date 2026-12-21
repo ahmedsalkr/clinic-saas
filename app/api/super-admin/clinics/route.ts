@@ -3,6 +3,7 @@ import {
   getSupabaseAdminClient,
 } from "@/lib/supabase-admin";
 import { isSubscriptionUsable } from "@/lib/subscription";
+import { getLocalDateString } from "@/lib/utils";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -124,7 +125,7 @@ export async function PATCH(request: Request) {
   if (
     Number.isNaN(periodEnd.getTime()) ||
     (currentPeriodEnd !== null &&
-      periodEnd.toISOString().slice(0, 10) !== currentPeriodEnd)
+      getLocalDateString(periodEnd, "UTC") !== currentPeriodEnd)
   ) {
     return Response.json({ error: "تاريخ انتهاء الاشتراك غير صالح." }, { status: 400 });
   }

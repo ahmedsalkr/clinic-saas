@@ -44,6 +44,7 @@ import {
   MAX_CLINIC_BACKUP_SIZE,
   restoreClinicBackup,
 } from "@/lib/storage";
+import { getLocalDateString } from "@/lib/utils";
 
 interface ClinicResponse {
   error?: string;
@@ -587,7 +588,7 @@ export default function ClinicSettingsPage() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `clinic-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = `clinic-backup-${getLocalDateString()}.json`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setBackupStatus({
