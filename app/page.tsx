@@ -938,7 +938,7 @@ const handleSwap = (patientToSwap: Patient) => {
                       selectPreviousPatient(suggestions[highlightedIndex]!);
                     }
                   }}
-                  className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
+                  className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                   placeholder={t("dashboard.searchNamePlaceholder")}
                 />
               </div>
@@ -975,7 +975,7 @@ const handleSwap = (patientToSwap: Patient) => {
                       selectPreviousPatient(suggestions[highlightedIndex]!);
                     }
                   }}
-                  className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
+                  className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                   placeholder={t("dashboard.searchPhonePlaceholder")}
                 />
               </div>
@@ -1021,7 +1021,7 @@ const handleSwap = (patientToSwap: Patient) => {
                   type="number"
                   value={patientAge}
                   onChange={(e) => setPatientAge(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg p-2"
+                  className="w-full border border-gray-300 rounded-lg p-2 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                   placeholder={t("dashboard.age")}
                 />
               </div>
@@ -1156,7 +1156,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                       [category]: event.target.value,
                                     }))
                                   }
-                                  className="w-full rounded-lg border border-gray-300 p-2"
+                                  className="w-full rounded-lg border border-gray-300 p-2 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                                   placeholder={t("dashboard.searchCatalog")}
                                 />
                                 <label
@@ -1174,7 +1174,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                       [category]: event.target.value,
                                     }))
                                   }
-                                  className="w-full rounded-lg border border-gray-300 bg-white p-2"
+                                  className="w-full rounded-lg border border-gray-300 bg-white p-2 dark:bg-gray-700 dark:text-white dark:border-gray-600"
                                 >
                                   <option value="">
                                     {t("dashboard.selectDoctor")}
@@ -1248,7 +1248,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                       [catalogType]: event.target.value,
                                     }))
                                   }
-                                  className="w-full rounded-lg border border-gray-300 bg-white p-2"
+                                  className="w-full rounded-lg border border-gray-300 bg-white p-2 dark:bg-gray-700 dark:text-white dark:border-gray-600"
                                 >
                                   <option value="">
                                     {t("dashboard.noDoctor")}
@@ -1275,7 +1275,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                       [category]: event.target.value,
                                     }))
                                   }
-                                  className="w-full rounded-lg border border-gray-300 p-2"
+                                  className="w-full rounded-lg border border-gray-300 p-2 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                                   placeholder={t("dashboard.searchCatalog")}
                                 />
                                 {serviceCatalogError && (
@@ -1374,7 +1374,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                           }))
                                         }
                                         maxLength={120}
-                                        className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-normal"
+                                        className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-normal dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                                       />
                                     </label>
                                     <label className="text-sm font-semibold">
@@ -1395,7 +1395,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                             },
                                           }))
                                         }
-                                        className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-normal"
+                                        className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-normal dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                                       />
                                     </label>
                                     <button
@@ -1438,7 +1438,7 @@ const handleSwap = (patientToSwap: Patient) => {
                       onChange={(event) =>
                         setProcedureDetails(event.target.value)
                       }
-                      className="w-full rounded-lg border border-gray-300 p-2"
+                      className="w-full rounded-lg border border-gray-300 p-2 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                       rows={3}
                       dir={direction}
                       placeholder={t("dashboard.procedurePlaceholder")}
@@ -1497,7 +1497,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                       ),
                                     );
                                   }}
-                                  className="w-20 rounded border border-gray-300 p-1"
+                                  className="w-20 rounded border border-gray-300 p-1 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                                   aria-label={`${t("dashboard.quantity")} ${item.name}`}
                                 />
                               </td>
@@ -1517,7 +1517,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                       ),
                                     );
                                   }}
-                                  className="w-28 rounded border border-gray-300 p-1"
+                                  className="w-28 rounded border border-gray-300 p-1 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
                                   aria-label={`${t("dashboard.unitPrice")} ${item.name}`}
                                 />
                               </td>
@@ -1564,7 +1564,7 @@ const handleSwap = (patientToSwap: Patient) => {
   <select
   value={paymentMethod}
   onChange={(e) => setPaymentMethod(e.target.value)}
-  className="w-full border border-gray-300 rounded-lg p-2 bg-white text-gray-800 focus:ring-2 focus:ring-blue-500"
+  className="w-full border border-gray-300 rounded-lg p-2 bg-white text-gray-800 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white dark:border-gray-600"
 >
   <option value="كاش">{t("dashboard.cash")}</option>
   <option value="فيزا">{t("dashboard.card")}</option>
@@ -1605,7 +1605,7 @@ const handleSwap = (patientToSwap: Patient) => {
               placeholder={t("dashboard.searchPatients")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg p-3 mb-4 focus:ring-2 focus:ring-blue-500"
+              className="w-full border border-gray-300 rounded-lg p-3 mb-4 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
             />
 
             <div className="overflow-x-auto">

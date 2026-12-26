@@ -7,15 +7,32 @@
 
 /* إعدادات الوضع الليلي */
 @media (prefers-color-scheme: dark) {
-  /* إصلاح ألوان القوائم المنسدلة (Select) في الوضع الليلي */
-  select,
-  option {
-    color: #171717 !important; /* لون النص داكن */
-    background-color: #ffffff !important; /* خلفية بيضاء للقائمة */
-  }
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea,
+  input[class]:not([type="checkbox"]):not([type="radio"]),
+  select[class],
+  textarea[class] {
+    color: #f3f4f6 !important;
+    background-color: #1f2937 !important;
+    border-color: #4b5563 !important;
+    color-scheme: dark;
+  }
+
+  select option {
+    color: #f3f4f6 !important;
+    background-color: #1f2937 !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af !important;
+    opacity: 1;
   }
 
   /* إجبار الخلفيات البيضاء على أن تصبح داكنة في الوضع الليلي */
@@ -125,10 +142,4 @@ tr:hover .bg-red-100 {
 
 tr:hover .bg-blue-100 {
   background-color: #dbeafe !important;
-}
-/* جعل جميع القوائم المنسدلة بيضاء حتى في الوضع الليلي */
-select,
-option {
-  background-color: #ffffff !important;
-  color: #171717 !important;
 }
