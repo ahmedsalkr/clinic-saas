@@ -82,11 +82,13 @@ body {
   }
 
   .print-area {
-    position: fixed;
+    position: absolute;
     left: 0;
     top: 0;
+    right: 0;
     width: 95mm;
     height: 95mm;
+    margin: 0 auto;
     padding: 2mm;
     box-sizing: border-box;
     overflow: hidden;
