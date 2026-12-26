@@ -17,6 +17,7 @@ const requiredRoutes = [
   "/subscription-expired",
   "/super-admin",
   "/manifest.webmanifest",
+  "/~offline",
 ];
 const assetExtensions = new Set([
   ".avif",
