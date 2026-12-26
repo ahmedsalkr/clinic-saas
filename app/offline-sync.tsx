@@ -192,8 +192,19 @@ async function runSync() {
   return syncInFlight;
 }
 
-export function syncClinicNow() {
-  return runSync();
+export async function syncClinicNow() {
+  if (typeof navigator === "undefined" || !navigator.onLine) return false;
+
+  await runSync();
+  if (!navigator.onLine || syncState.status === "error") return false;
+
+  const profile = getCachedProfile();
+  const clinicId =
+    profile?.clinicId ?? localStorage.getItem("clinic:active-id");
+  const pendingClinicServices = clinicId
+    ? getPendingClinicServicesCount(clinicId)
+    : 0;
+  return getPendingChangesCount() === 0 && pendingClinicServices === 0;
 }
 
 function getStatusText(

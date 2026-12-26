@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import OfflineSync, { OfflineStatusBadge } from "./offline-sync";
 import ServiceWorkerRegister from "./service-worker-register";
+import ConnectionWatcher from "@/components/ConnectionWatcher";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import AuthSessionListener from "@/components/AuthSessionListener";
@@ -44,6 +45,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <AuthSessionListener />
             <ServiceWorkerRegister />
             <OfflineSync />
+            <ConnectionWatcher />
             <PersistentJsonAutoSync />
             <SubscriptionGate>{children}</SubscriptionGate>
           </NavigationLoadingProvider>
