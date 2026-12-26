@@ -1,7 +1,15 @@
 import {
+  clearFileHandleRelinkRequired,
   deleteFileHandle,
   getFileHandle,
+  isFileHandleRelinkRequired,
+  isInvalidFileHandleError,
+  isPersistentFileHandleMissingError,
+  markFileHandleRelinkRequired,
+  PersistentFileHandleMissingError,
   saveFileHandle,
+  validateFileHandle,
+  type FileHandleKey,
   type PersistentFileHandle,
 } from "@/lib/file-handle-store";
 
@@ -40,7 +48,8 @@ export interface PersistentJsonFileEvent {
     | "resumed"
     | "permission-prompt"
     | "permission-denied"
-    | "error";
+    | "error"
+    | "missing";
 }
 
 const activeHandles = new Map<string, PersistentFileHandle>();
@@ -68,16 +77,40 @@ function notifyFileChange(
   );
 }
 
-function writeJsonFile(handle: PersistentFileHandle, data: string) {
-  return handle.createWritable().then(async (writable) => {
+async function writeJsonFile(
+  handle: PersistentFileHandle,
+  data: string,
+  handleKey: FileHandleKey,
+) {
+  if (!(await validateFileHandle(handle, handleKey))) {
+    throw new PersistentFileHandleMissingError();
+  }
+
+  let writable: FileSystemWritableFileStream | undefined;
+  try {
+    writable = await handle.createWritable();
+    await writable.write(data);
+    await writable.close();
+    await clearFileHandleRelinkRequired(handleKey);
+  } catch (error) {
     try {
-      await writable.write(data);
-      await writable.close();
-    } catch (error) {
-      await writable.abort();
-      throw error;
+      await writable?.abort();
+    } catch (abortError) {
+      console.error("Unable to abort the persistent JSON file write.", abortError);
     }
-  });
+    if (isInvalidFileHandleError(error)) {
+      await deleteFileHandle(handleKey);
+      await markFileHandleRelinkRequired(handleKey);
+      throw new PersistentFileHandleMissingError();
+    }
+    throw error;
+  }
+}
+
+function clearCachedFileHandle(key: string, clinicId: string, userId: string) {
+  activeHandles.delete(key);
+  storedHandles.delete(key);
+  notifyFileChange(clinicId, userId, "missing");
 }
 
 export function supportsPersistentJsonFiles() {
@@ -110,13 +143,35 @@ export async function restoreJsonPermission(
   if (!supportsPersistentJsonFiles()) return "missing";
 
   const key = getScopeKey(clinicId, userId);
-  const handle = await getFileHandle(getHandleKey(clinicId, userId));
-  if (!handle) return "missing";
+  const handleKey = getHandleKey(clinicId, userId);
+  const handle = await getFileHandle(handleKey);
+  if (!handle) {
+    if (await isFileHandleRelinkRequired(handleKey)) {
+      notifyFileChange(clinicId, userId, "missing");
+    }
+    return "missing";
+  }
 
   storedHandles.set(key, handle);
-  const permission =
-    (await handle.queryPermission?.({ mode: "readwrite" })) ?? "prompt";
+  let permission: PermissionState;
+  try {
+    permission =
+      (await handle.queryPermission?.({ mode: "readwrite" })) ?? "prompt";
+  } catch (error) {
+    if (!isInvalidFileHandleError(error)) throw error;
+    await validateFileHandle(handle, getHandleKey(clinicId, userId));
+    clearCachedFileHandle(key, clinicId, userId);
+    return "missing";
+  }
   if (permission === "granted") {
+    const isValid = await validateFileHandle(
+      handle,
+      getHandleKey(clinicId, userId),
+    );
+    if (!isValid) {
+      clearCachedFileHandle(key, clinicId, userId);
+      return "missing";
+    }
     activeHandles.set(key, handle);
   } else {
     activeHandles.delete(key);
@@ -131,8 +186,14 @@ export async function resumePermission(
   const key = getScopeKey(clinicId, userId);
   let handle = storedHandles.get(key);
   if (!handle) {
-    const storedHandle = await getFileHandle(getHandleKey(clinicId, userId));
-    if (!storedHandle) return "missing";
+    const handleKey = getHandleKey(clinicId, userId);
+    const storedHandle = await getFileHandle(handleKey);
+    if (!storedHandle) {
+      if (await isFileHandleRelinkRequired(handleKey)) {
+        notifyFileChange(clinicId, userId, "missing");
+      }
+      return "missing";
+    }
     handle = storedHandle;
     storedHandles.set(key, handle);
   }
@@ -141,8 +202,24 @@ export async function resumePermission(
     throw new Error("This browser cannot request file access permission.");
   }
 
-  const permission = await handle.requestPermission({ mode: "readwrite" });
+  let permission: PermissionState;
+  try {
+    permission = await handle.requestPermission({ mode: "readwrite" });
+  } catch (error) {
+    if (!isInvalidFileHandleError(error)) throw error;
+    await validateFileHandle(handle, getHandleKey(clinicId, userId));
+    clearCachedFileHandle(key, clinicId, userId);
+    return "missing";
+  }
   if (permission === "granted") {
+    const isValid = await validateFileHandle(
+      handle,
+      getHandleKey(clinicId, userId),
+    );
+    if (!isValid) {
+      clearCachedFileHandle(key, clinicId, userId);
+      return "missing";
+    }
     activeHandles.set(key, handle);
     notifyFileChange(clinicId, userId, "resumed");
   } else {
@@ -203,9 +280,16 @@ export async function pickAndSaveJsonFile(
   const handle = await handlePromise;
   const content = typeof data === "string" ? data : await data();
   await saveFileHandle(getHandleKey(clinicId, userId), handle);
-  await writeJsonFile(handle, content);
-
   const key = getScopeKey(clinicId, userId);
+  try {
+    await writeJsonFile(handle, content, getHandleKey(clinicId, userId));
+  } catch (error) {
+    if (isPersistentFileHandleMissingError(error)) {
+      clearCachedFileHandle(key, clinicId, userId);
+    }
+    throw error;
+  }
+
   activeHandles.set(key, handle);
   storedHandles.set(key, handle);
   notifyFileChange(clinicId, userId, "linked");
@@ -224,7 +308,9 @@ export async function updatePersistentJsonFile(
   const previousWrite = writeQueues.get(key);
   const nextWrite = (previousWrite ?? Promise.resolve())
     .catch(() => {})
-    .then(() => writeJsonFile(handle, data));
+    .then(() =>
+      writeJsonFile(handle, data, getHandleKey(clinicId, userId)),
+    );
   writeQueues.set(key, nextWrite);
 
   try {
@@ -232,7 +318,11 @@ export async function updatePersistentJsonFile(
     notifyFileChange(clinicId, userId, "updated");
     return true;
   } catch (error) {
-    notifyFileChange(clinicId, userId, "error");
+    if (isPersistentFileHandleMissingError(error)) {
+      clearCachedFileHandle(key, clinicId, userId);
+    } else {
+      notifyFileChange(clinicId, userId, "error");
+    }
     throw error;
   } finally {
     if (writeQueues.get(key) === nextWrite) writeQueues.delete(key);
@@ -242,6 +332,7 @@ export async function updatePersistentJsonFile(
 export async function unlinkJsonFile(clinicId: string, userId: string) {
   const key = getScopeKey(clinicId, userId);
   await deleteFileHandle(getHandleKey(clinicId, userId));
+  await clearFileHandleRelinkRequired(getHandleKey(clinicId, userId));
   const wasLinked = activeHandles.has(key) || storedHandles.has(key);
   activeHandles.delete(key);
   storedHandles.delete(key);

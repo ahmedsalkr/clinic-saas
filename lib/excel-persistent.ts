@@ -1,8 +1,15 @@
 import * as XLSX from "xlsx";
 import {
+  clearFileHandleRelinkRequired,
   deleteFileHandle,
   getFileHandle,
+  isFileHandleRelinkRequired,
+  isInvalidFileHandleError,
+  isPersistentFileHandleMissingError,
+  markFileHandleRelinkRequired,
+  PersistentFileHandleMissingError,
   saveFileHandle,
+  validateFileHandle,
   type FileHandleKey,
   type PersistentFileHandle,
 } from "@/lib/file-handle-store";
@@ -40,6 +47,7 @@ export interface PersistentExcelFileEvent {
     | "unlinked"
     | "updated"
     | "error"
+    | "missing"
     | "permission-prompt"
     | "permission-denied"
     | "resumed";
@@ -92,13 +100,29 @@ function createWorkbookBlob(data: readonly object[]) {
 async function writeWorkbook(
   handle: PersistentFileHandle,
   data: readonly object[],
+  handleKey: FileHandleKey,
 ) {
-  const writable = await handle.createWritable();
+  if (!(await validateFileHandle(handle, handleKey))) {
+    throw new PersistentFileHandleMissingError();
+  }
+
+  let writable: FileSystemWritableFileStream | undefined;
   try {
+    writable = await handle.createWritable();
     await writable.write(createWorkbookBlob(data));
     await writable.close();
+    await clearFileHandleRelinkRequired(handleKey);
   } catch (error) {
-    await writable.abort?.();
+    try {
+      await writable?.abort();
+    } catch (abortError) {
+      console.error("Unable to abort the persistent Excel file write.", abortError);
+    }
+    if (isInvalidFileHandleError(error)) {
+      await deleteFileHandle(handleKey);
+      await markFileHandleRelinkRequired(handleKey);
+      throw new PersistentFileHandleMissingError();
+    }
     throw error;
   }
 }
@@ -114,6 +138,13 @@ function notifyFileChange(
       detail: { fileName, scopeKey, status },
     }),
   );
+}
+
+function clearCachedFileHandle(key: string, fileName: string, scopeKey: string) {
+  fileHandles.delete(key);
+  storedFileHandles.delete(key);
+  if (mostRecentFileKey === key) mostRecentFileKey = null;
+  notifyFileChange(fileName, scopeKey, "missing");
 }
 
 export function supportsPersistentExcelFiles() {
@@ -158,16 +189,41 @@ export async function restorePersistentExcelFile(
   if (!supportsPersistentExcelFiles()) return "missing";
 
   const key = getFileKey(fileName, scopeKey);
-  const handle = await getFileHandle(getFileHandleKey(fileName, scopeKey));
-  if (!handle) return "missing";
+  const handleKey = getFileHandleKey(fileName, scopeKey);
+  const handle = await getFileHandle(handleKey);
+  if (!handle) {
+    if (await isFileHandleRelinkRequired(handleKey)) {
+      notifyFileChange(fileName, scopeKey, "missing");
+    }
+    return "missing";
+  }
 
   const persistentHandle = handle;
   storedFileHandles.set(key, persistentHandle);
-  const permission =
-    (await persistentHandle.queryPermission?.({ mode: "readwrite" })) ??
-    "prompt";
+  let permission: PermissionState;
+  try {
+    permission =
+      (await persistentHandle.queryPermission?.({ mode: "readwrite" })) ??
+      "prompt";
+  } catch (error) {
+    if (!isInvalidFileHandleError(error)) throw error;
+    await validateFileHandle(
+      persistentHandle,
+      getFileHandleKey(fileName, scopeKey),
+    );
+    clearCachedFileHandle(key, fileName, scopeKey);
+    return "missing";
+  }
 
   if (permission === "granted") {
+    const isValid = await validateFileHandle(
+      persistentHandle,
+      getFileHandleKey(fileName, scopeKey),
+    );
+    if (!isValid) {
+      clearCachedFileHandle(key, fileName, scopeKey);
+      return "missing";
+    }
     fileHandles.set(key, persistentHandle);
     mostRecentFileKey = key;
   } else {
@@ -184,10 +240,14 @@ export async function resumePersistentExcelFile(
   const key = getFileKey(fileName, scopeKey);
   let handle = storedFileHandles.get(key);
   if (!handle) {
-    const storedHandle = await getFileHandle(
-      getFileHandleKey(fileName, scopeKey),
-    );
-    if (!storedHandle) return "missing";
+    const handleKey = getFileHandleKey(fileName, scopeKey);
+    const storedHandle = await getFileHandle(handleKey);
+    if (!storedHandle) {
+      if (await isFileHandleRelinkRequired(handleKey)) {
+        notifyFileChange(fileName, scopeKey, "missing");
+      }
+      return "missing";
+    }
     handle = storedHandle;
     storedFileHandles.set(key, handle);
   }
@@ -196,8 +256,24 @@ export async function resumePersistentExcelFile(
     throw new Error("This browser cannot request file access permission.");
   }
 
-  const permission = await handle.requestPermission({ mode: "readwrite" });
+  let permission: PermissionState;
+  try {
+    permission = await handle.requestPermission({ mode: "readwrite" });
+  } catch (error) {
+    if (!isInvalidFileHandleError(error)) throw error;
+    await validateFileHandle(handle, getFileHandleKey(fileName, scopeKey));
+    clearCachedFileHandle(key, fileName, scopeKey);
+    return "missing";
+  }
   if (permission === "granted") {
+    const isValid = await validateFileHandle(
+      handle,
+      getFileHandleKey(fileName, scopeKey),
+    );
+    if (!isValid) {
+      clearCachedFileHandle(key, fileName, scopeKey);
+      return "missing";
+    }
     fileHandles.set(key, handle);
     mostRecentFileKey = key;
     notifyFileChange(fileName, scopeKey, "resumed");
@@ -246,9 +322,17 @@ export async function pickAndSaveExcelFile(
     excludeAcceptAllOption: true,
   });
   await saveFileHandle(getFileHandleKey(fileName, scopeKey), handle);
-  await writeWorkbook(handle, data);
-
   const key = getFileKey(fileName, scopeKey);
+  const handleKey = getFileHandleKey(fileName, scopeKey);
+  try {
+    await writeWorkbook(handle, data, handleKey);
+  } catch (error) {
+    if (isPersistentFileHandleMissingError(error)) {
+      clearCachedFileHandle(key, fileName, scopeKey);
+    }
+    throw error;
+  }
+
   fileHandles.set(key, handle);
   storedFileHandles.set(key, handle);
   mostRecentFileKey = key;
@@ -270,16 +354,25 @@ export async function updatePersistentExcelFile(
   }
 
   try {
-    await writeWorkbook(handle, data);
     const [activeScope, activeName] = key.split("\u0000");
-    if (activeName && activeScope) {
-      notifyFileChange(activeName, activeScope, "updated");
+    if (!activeName || !activeScope) {
+      throw new Error("The persistent Excel file scope is invalid.");
     }
+    await writeWorkbook(
+      handle,
+      data,
+      getFileHandleKey(activeName, activeScope),
+    );
+    notifyFileChange(activeName, activeScope, "updated");
     return true;
   } catch (error) {
     const [activeScope, activeName] = key.split("\u0000");
     if (activeName && activeScope) {
-      notifyFileChange(activeName, activeScope, "error");
+      if (isPersistentFileHandleMissingError(error)) {
+        clearCachedFileHandle(key, activeName, activeScope);
+      } else {
+        notifyFileChange(activeName, activeScope, "error");
+      }
     }
     throw error;
   }
@@ -290,7 +383,9 @@ export async function unlinkPersistentExcelFile(
   scopeKey: string,
 ) {
   const key = getFileKey(fileName, scopeKey);
-  await deleteFileHandle(getFileHandleKey(fileName, scopeKey));
+  const handleKey = getFileHandleKey(fileName, scopeKey);
+  await deleteFileHandle(handleKey);
+  await clearFileHandleRelinkRequired(handleKey);
   const wasLinked = fileHandles.delete(key) || storedFileHandles.has(key);
   storedFileHandles.delete(key);
   if (mostRecentFileKey === key) mostRecentFileKey = null;

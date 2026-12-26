@@ -6,6 +6,7 @@ export interface FileHandleKey {
 
 export interface PersistentFileHandle extends FileSystemFileHandle {
   queryPermission?: (descriptor: { mode: "readwrite" }) => Promise<PermissionState>;
+  getFile: () => Promise<File>;
   requestPermission?: (
     descriptor: { mode: "readwrite" },
   ) => Promise<PermissionState>;
@@ -17,11 +18,29 @@ interface StoredFileHandle extends FileHandleKey {
 }
 
 const DATABASE_NAME = "clinic-file-handles";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const STORE_NAME = "handles";
+const RELINK_STORE_NAME = "relink-required";
 
 function getRecordId({ clinicId, userId, dataset }: FileHandleKey) {
   return JSON.stringify([clinicId, userId, dataset]);
+}
+
+export class PersistentFileHandleMissingError extends Error {
+  constructor() {
+    super("The linked file is missing or access was revoked. Re-link the file.");
+    this.name = "PersistentFileHandleMissingError";
+  }
+}
+
+export function isPersistentFileHandleMissingError(error: unknown) {
+  return error instanceof PersistentFileHandleMissingError;
+}
+
+export function isInvalidFileHandleError(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const name = Reflect.get(error, "name");
+  return name === "NotFoundError" || name === "NotAllowedError";
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -32,7 +51,12 @@ function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE_NAME, { keyPath: "id" });
+      if (!request.result.objectStoreNames.contains(STORE_NAME)) {
+        request.result.createObjectStore(STORE_NAME, { keyPath: "id" });
+      }
+      if (!request.result.objectStoreNames.contains(RELINK_STORE_NAME)) {
+        request.result.createObjectStore(RELINK_STORE_NAME, { keyPath: "id" });
+      }
     };
     request.onerror = () => {
       reject(request.error ?? new Error("Unable to open the file handle store."));
@@ -111,4 +135,60 @@ export async function deleteFileHandle(key: FileHandleKey) {
   } finally {
     database.close();
   }
+}
+
+export async function isFileHandleRelinkRequired(key: FileHandleKey) {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(RELINK_STORE_NAME, "readonly");
+    const markerRequest = requestResult<{ id: string } | undefined>(
+      transaction.objectStore(RELINK_STORE_NAME).get(getRecordId(key)),
+    );
+    const completed = transactionCompletion(transaction);
+    const [marker] = await Promise.all([markerRequest, completed]);
+    return marker !== undefined;
+  } finally {
+    database.close();
+  }
+}
+
+export async function markFileHandleRelinkRequired(key: FileHandleKey) {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(RELINK_STORE_NAME, "readwrite");
+    transaction.objectStore(RELINK_STORE_NAME).put({ id: getRecordId(key) });
+    const completed = transactionCompletion(transaction);
+    await completed;
+  } finally {
+    database.close();
+  }
+}
+
+export async function clearFileHandleRelinkRequired(key: FileHandleKey) {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(RELINK_STORE_NAME, "readwrite");
+    transaction.objectStore(RELINK_STORE_NAME).delete(getRecordId(key));
+    const completed = transactionCompletion(transaction);
+    await completed;
+  } finally {
+    database.close();
+  }
+}
+
+export async function validateFileHandle(
+  handle: PersistentFileHandle,
+  key: FileHandleKey,
+): Promise<boolean> {
+  try {
+    await handle.getFile();
+    const permission = await handle.queryPermission?.({ mode: "readwrite" });
+    if (permission === "granted") return true;
+  } catch (error) {
+    if (!isInvalidFileHandleError(error)) throw error;
+  }
+
+  await deleteFileHandle(key);
+  await markFileHandleRelinkRequired(key);
+  return false;
 }

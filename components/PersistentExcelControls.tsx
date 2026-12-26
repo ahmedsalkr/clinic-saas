@@ -40,6 +40,7 @@ export default function PersistentExcelControls({
   const [linkedFileName, setLinkedFileName] = useState("");
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
+  const [needsRelink, setNeedsRelink] = useState(false);
   const [permissionStatus, setPermissionStatus] = useState<
     "granted" | "prompt" | "denied" | "missing"
   >("missing");
@@ -68,12 +69,20 @@ export default function PersistentExcelControls({
       } else if (event.status === "unlinked") {
         setMessage(t("excel.unlinked"));
         setMessageIsError(false);
+        setNeedsRelink(false);
+      } else if (event.status === "missing") {
+        setPermissionStatus("missing");
+        setNeedsRelink(true);
+        setMessage(t("excel.missingFile"));
+        setMessageIsError(false);
       } else if (event.status === "linked") {
         setPermissionStatus("granted");
+        setNeedsRelink(false);
         setMessage(t("excel.linked"));
         setMessageIsError(false);
       } else if (event.status === "resumed") {
         setPermissionStatus("granted");
+        setNeedsRelink(false);
         setMessage(t("excel.resumed"));
         setMessageIsError(false);
       } else if (event.status === "permission-prompt") {
@@ -135,6 +144,7 @@ export default function PersistentExcelControls({
         result.supported ? t("excel.linked") : t("excel.unsupported"),
       );
       setPermissionStatus(result.supported ? "granted" : "missing");
+      setNeedsRelink(false);
     } catch (error) {
       if (
         error &&
@@ -167,6 +177,7 @@ export default function PersistentExcelControls({
       .then(() => {
         setLinkedFileName("");
         setPermissionStatus("missing");
+        setNeedsRelink(false);
       })
       .catch((error: unknown) => {
         console.error("Unable to unlink the persistent Excel file.", error);
@@ -182,10 +193,14 @@ export default function PersistentExcelControls({
       const status = await resumePersistentExcelFile(fileName, scopeKey);
       setPermissionStatus(status);
       if (status === "granted") {
+        setNeedsRelink(false);
         if (data.length > 0) {
           await updatePersistentExcelFile(data, fileName, scopeKey);
         }
         setMessage(t("excel.resumed"));
+      } else if (status === "missing") {
+        setNeedsRelink(true);
+        setMessage(t("excel.missingFile"));
       } else if (status === "denied") {
         setMessage(t("excel.relinkRequired"));
       } else {
@@ -229,6 +244,21 @@ export default function PersistentExcelControls({
           {t("excel.downloadButton")}
         </button>
       </div>
+      {needsRelink && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+        >
+          <span>{t("excel.missingFile")}</span>
+          <button
+            type="button"
+            onClick={() => void pickPersistentFile()}
+            className="rounded-lg bg-amber-800 px-3 py-2 font-bold text-white hover:bg-amber-900"
+          >
+            {t("excel.relinkButton")}
+          </button>
+        </div>
+      )}
       {linkedFileName && (
         <div
           className={`flex flex-wrap items-center gap-2 text-sm ${
