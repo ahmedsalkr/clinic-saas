@@ -756,7 +756,7 @@ const handleSwap = (patientToSwap: Patient) => {
         className="print:hidden min-h-screen bg-gray-100 flex flex-col items-center py-10 px-4"
       >
         {/* شريط المستخدم العلوي */}
-        <div className="w-full max-w-5xl flex flex-wrap justify-between items-center mb-4 gap-3 text-gray-600 bg-white p-3 rounded-lg shadow-sm">
+        <div className="mb-4 flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3 text-gray-600 shadow-sm dark:border-gray-700 dark:bg-gray-800">
           <div>
             <div className="mb-1 flex items-center gap-3">
               {clinicLogoUrl && (
@@ -780,12 +780,18 @@ const handleSwap = (patientToSwap: Patient) => {
             {t("dashboard.welcome", { name: displayName })}{" "}
             {t("dashboard.signInTime", { time: loginTime })}
 </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {/* زر المصروفات (يظهر للجميع) */}
             <button
+              type="button"
               disabled={isNavigating}
               onClick={() => navigate("/admin")}
-              className="text-red-600 hover:underline font-bold"
+              aria-label={
+                userRole === "admin"
+                  ? t("nav.adminDashboard")
+                  : t("nav.recordExpenses")
+              }
+              className="min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 transition-transform hover:bg-blue-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-900/60"
             >
               {userRole === "admin"
                 ? t("nav.adminDashboard")
@@ -795,16 +801,20 @@ const handleSwap = (patientToSwap: Patient) => {
             {userRole === "admin" && (
                 <>
                   <button
+                    type="button"
                     disabled={isNavigating}
                     onClick={() => navigate("/users")}
-                    className="text-orange-600 hover:underline font-bold"
+                    aria-label={t("nav.manageUsers")}
+                    className="min-h-10 rounded-lg border border-orange-200 bg-orange-50 px-4 py-2 text-sm font-semibold text-orange-800 transition-transform hover:bg-orange-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-200 dark:hover:bg-orange-900/60"
                   >
                     {t("nav.manageUsers")}
                   </button>
                   <button
+                    type="button"
                     disabled={isNavigating}
                     onClick={() => navigate("/settings")}
-                    className="text-teal-700 hover:underline font-bold"
+                    aria-label={t("nav.clinicDetails")}
+                    className="min-h-10 rounded-lg border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-800 transition-transform hover:bg-teal-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-200 dark:hover:bg-teal-900/60"
                   >
                     {t("nav.clinicDetails")}
                   </button>
@@ -813,16 +823,20 @@ const handleSwap = (patientToSwap: Patient) => {
 
             {/* زر إدارة الأطباء (يمكن للمدير والموظف رؤيته إذا أردت، أو حذفه من هنا) */}
             <button
+              type="button"
               disabled={isNavigating}
               onClick={() => navigate("/doctors")}
-              className="text-purple-600 hover:underline font-bold"
+              aria-label={t("nav.manageDoctors")}
+              className="min-h-10 rounded-lg border border-purple-200 bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-800 transition-transform hover:bg-purple-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-purple-700 dark:bg-purple-950/40 dark:text-purple-200 dark:hover:bg-purple-900/60"
             >
               {t("nav.manageDoctors")}
             </button>
 
             {/* زر تسجيل الخروج (للجميع) */}
             <button
+              type="button"
               disabled={isNavigating || isSigningOut}
+              aria-label={t("dashboard.signOut")}
               onClick={async () => {
                 if (signOutStarted.current) return;
                 signOutStarted.current = true;
@@ -851,7 +865,7 @@ const handleSwap = (patientToSwap: Patient) => {
                   setIsSigningOut(false);
                 }
               }}
-              className="text-red-500 hover:underline"
+              className="min-h-10 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-800 transition-transform hover:bg-red-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-700 dark:bg-red-950/40 dark:text-red-200 dark:hover:bg-red-900/60"
             >
               {t("dashboard.signOut")}
             </button>
