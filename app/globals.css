@@ -68,6 +68,7 @@ body {
 
   body {
     padding: 0;
+    position: relative;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
