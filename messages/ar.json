@@ -130,6 +130,7 @@
   "dashboard.categoryServices": "خدمات",
   "dashboard.categorySupplies": "مستلزمات",
   "dashboard.invoiceItems": "أصناف الفاتورة",
+  "dashboard.selected": "تم الاختيار",
   "dashboard.invoiceEmpty": "لم تتم إضافة أصناف إلى الفاتورة بعد.",
   "dashboard.searchCatalog": "ابحث في الأصناف",
   "dashboard.itemName": "اسم الصنف",

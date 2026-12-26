@@ -158,6 +158,37 @@ function getInvoiceCategoryLabel(
   return t(keys[category]);
 }
 
+const invoiceCategoryStyles: Record<
+  InvoiceCategory,
+  { border: string; header: string; selectedCount: string }
+> = {
+  consultation: {
+    border: "border-blue-500",
+    header: "bg-blue-600/20 hover:bg-blue-600/30",
+    selectedCount: "bg-blue-700 text-white",
+  },
+  emergency: {
+    border: "border-red-500",
+    header: "bg-red-600/20 hover:bg-red-600/30",
+    selectedCount: "bg-red-700 text-white",
+  },
+  lab: {
+    border: "border-green-500",
+    header: "bg-green-600/20 hover:bg-green-600/30",
+    selectedCount: "bg-green-700 text-white",
+  },
+  service: {
+    border: "border-purple-500",
+    header: "bg-purple-600/20 hover:bg-purple-600/30",
+    selectedCount: "bg-purple-700 text-white",
+  },
+  supply: {
+    border: "border-orange-500",
+    header: "bg-orange-600/20 hover:bg-orange-600/30",
+    selectedCount: "bg-orange-700 text-white",
+  },
+};
+
 export default function Home() {
   const router = useRouter();
   const { isNavigating, navigate } = useSafeNavigation();
@@ -403,6 +434,7 @@ export default function Home() {
         isCustom: service ? !service.master_id : true,
       },
     ]);
+    setOpenCategories((current) => ({ ...current, [category]: false }));
     setCustomItemValues((current) => ({
       ...current,
       [category]: { name: "", price: "" },
@@ -562,6 +594,13 @@ export default function Home() {
       setPatientPhone("");
       setPatientAge("");
       setInvoiceItems([]);
+      setOpenCategories({
+        consultation: false,
+        emergency: false,
+        lab: false,
+        service: false,
+        supply: false,
+      });
       setCatalogSearch({
         consultation: "",
         emergency: "",
@@ -980,6 +1019,10 @@ const handleSwap = (patientToSwap: Patient) => {
                 <div className="space-y-3">
                   {serviceCategories.map((category) => {
                     const isOpen = openCategories[category];
+                    const categoryStyle = invoiceCategoryStyles[category];
+                    const selectedCount = invoiceItems.filter(
+                      (item) => item.category === category,
+                    ).length;
                     const search = catalogSearch[category];
                     const catalogType: ClinicServiceType | null =
                       category === "lab" ||
@@ -1022,7 +1065,7 @@ const handleSwap = (patientToSwap: Patient) => {
                     return (
                       <section
                         key={category}
-                        className="overflow-hidden rounded-lg border border-gray-200 bg-white"
+                        className={`overflow-hidden rounded-lg border ${categoryStyle.border} bg-white`}
                       >
                         <button
                           type="button"
@@ -1034,16 +1077,27 @@ const handleSwap = (patientToSwap: Patient) => {
                               [category]: !current[category],
                             }))
                           }
-                          className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-start font-semibold text-gray-800 hover:bg-blue-50"
+                          className={`flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-start font-semibold text-gray-800 ${categoryStyle.header}`}
                         >
-                          <span>{getInvoiceCategoryLabel(category, t)}</span>
+                          <span className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span>{getInvoiceCategoryLabel(category, t)}</span>
+                            {selectedCount > 0 && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
+                                <span aria-hidden="true">✔</span>
+                                {t("dashboard.selected")}
+                              </span>
+                            )}
+                          </span>
                           <span className="flex items-center gap-3">
-                            <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-sm text-blue-800">
-                              {
-                                invoiceItems.filter(
-                                  (item) => item.category === category,
-                                ).length
-                              }
+                            <span
+                              aria-label={`${selectedCount} ${t("dashboard.selected")}`}
+                              className={`rounded-full px-3 py-1 text-sm font-bold ring-1 ring-black/10 ${
+                                selectedCount > 0
+                                  ? categoryStyle.selectedCount
+                                  : "bg-white/80 text-gray-700"
+                              }`}
+                            >
+                              {selectedCount}
                             </span>
                             <svg
                               aria-hidden="true"
@@ -1067,7 +1121,7 @@ const handleSwap = (patientToSwap: Patient) => {
                         {isOpen && (
                           <div
                             id={`category-panel-${category}`}
-                            className="space-y-3 border-t border-gray-200 p-3 sm:p-4"
+                            className={`space-y-3 border-t ${categoryStyle.border} p-3 sm:p-4`}
                           >
                             {(category === "consultation" ||
                               category === "emergency") && (
@@ -1150,6 +1204,10 @@ const handleSwap = (patientToSwap: Patient) => {
                                     setSelectedDoctorIds((current) => ({
                                       ...current,
                                       [category]: "",
+                                    }));
+                                    setOpenCategories((current) => ({
+                                      ...current,
+                                      [category]: false,
                                     }));
                                   }}
                                   className="w-full rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700"
@@ -1235,7 +1293,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                           </span>
                                           <button
                                             type="button"
-                                            onClick={() =>
+                                            onClick={() => {
                                               setInvoiceItems((items) => [
                                                 ...items,
                                                 {
@@ -1250,8 +1308,12 @@ const handleSwap = (patientToSwap: Patient) => {
                                                   isCustom:
                                                     !service.master_id,
                                                 },
-                                              ])
-                                            }
+                                              ]);
+                                              setOpenCategories((current) => ({
+                                                ...current,
+                                                [category]: false,
+                                              }));
+                                            }}
                                             className="rounded bg-blue-100 px-3 py-2 font-semibold text-blue-700 hover:bg-blue-200"
                                           >
                                             {t("dashboard.addInvoiceItem")}

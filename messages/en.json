@@ -130,6 +130,7 @@
   "dashboard.categoryServices": "Services",
   "dashboard.categorySupplies": "Supplies",
   "dashboard.invoiceItems": "Invoice items",
+  "dashboard.selected": "Selected",
   "dashboard.invoiceEmpty": "No items have been added to the invoice yet.",
   "dashboard.searchCatalog": "Search items",
   "dashboard.itemName": "Item name",
