@@ -220,7 +220,7 @@ export default function Home() {
   const [openCategories, setOpenCategories] = useState<
     Record<InvoiceCategory, boolean>
   >({
-    consultation: true,
+    consultation: false,
     emergency: false,
     lab: false,
     service: false,
