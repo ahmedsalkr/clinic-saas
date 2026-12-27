@@ -3,9 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "node scripts/generate-build-number.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/generate-build-number.mjs",
     "build": "next build --webpack",
     "postbuild": "node scripts/generate-precache-manifest.mjs",
     "start": "next start",
