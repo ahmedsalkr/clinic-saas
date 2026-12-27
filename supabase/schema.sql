@@ -201,7 +201,7 @@ create table if not exists public.clinic_records (
 create table if not exists public.clinic_services (
   id uuid primary key default gen_random_uuid(),
   clinic_id uuid not null references public.clinics (id) on delete cascade,
-  type text not null check (type in ('service', 'lab', 'supply')),
+  type text not null check (type in ('service', 'lab', 'radiology', 'supply')),
   name text not null check (btrim(name) <> ''),
   master_id text,
   name_ar text,
@@ -214,6 +214,24 @@ alter table public.clinic_services
   add column if not exists master_id text,
   add column if not exists name_ar text,
   add column if not exists name_en text;
+
+alter table public.clinic_services
+  drop constraint if exists clinic_services_type_check;
+alter table public.clinic_services
+  add constraint clinic_services_type_check
+  check (type in ('service', 'lab', 'radiology', 'supply'));
+
+update public.clinic_services as legacy
+set type = 'radiology'
+where legacy.type = 'service'
+  and legacy.master_id = 'ultrasound'
+  and not exists (
+    select 1
+    from public.clinic_services as existing
+    where existing.clinic_id = legacy.clinic_id
+      and existing.type = 'radiology'
+      and existing.name = legacy.name
+  );
 
 alter table public.clinic_records
   add column if not exists clinic_id uuid references public.clinics (id) on delete cascade;

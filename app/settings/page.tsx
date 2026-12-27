@@ -29,6 +29,7 @@ import {
 } from "@/lib/clinic-services";
 import {
   masterLabs,
+  masterRadiology,
   masterServices,
   masterSupplies,
   findMasterCatalogItemByName,
@@ -73,11 +74,13 @@ const masterCatalogGroups: {
   titleKey:
     | "dashboard.services"
     | "dashboard.lab"
+    | "dashboard.radiology"
     | "dashboard.supplies";
   items: readonly MasterCatalogItem[];
 }[] = [
   { type: "service", titleKey: "dashboard.services", items: masterServices },
   { type: "lab", titleKey: "dashboard.lab", items: masterLabs },
+  { type: "radiology", titleKey: "dashboard.radiology", items: masterRadiology },
   { type: "supply", titleKey: "dashboard.supplies", items: masterSupplies },
 ];
 
@@ -95,11 +98,19 @@ function getMasterCatalogSelections(
   const selections: Record<string, MasterCatalogSelection> = {};
   for (const group of masterCatalogGroups) {
     for (const item of group.items) {
-      const service = services.find(
-        (serviceItem) =>
-          serviceItem.type === group.type &&
-          (serviceItem.master_id === item.id || serviceItem.name === item.ar),
-      );
+      const service =
+        services.find(
+          (serviceItem) =>
+            serviceItem.type === group.type &&
+            (serviceItem.master_id === item.id || serviceItem.name === item.ar),
+        ) ??
+        (group.type === "radiology" && item.id === "ultrasound"
+          ? services.find(
+              (serviceItem) =>
+                serviceItem.type === "service" &&
+                serviceItem.master_id === item.id,
+            )
+          : undefined);
       if (service) {
         selections[masterCatalogKey(group.type, item.id)] = {
           checked: true,
@@ -141,6 +152,7 @@ export default function ClinicSettingsPage() {
   >({
     service: { nameAr: "", nameEn: "", price: "" },
     lab: { nameAr: "", nameEn: "", price: "" },
+    radiology: { nameAr: "", nameEn: "", price: "" },
     supply: { nameAr: "", nameEn: "", price: "" },
   });
   const [masterSelections, setMasterSelections] = useState<
@@ -1012,6 +1024,9 @@ export default function ClinicSettingsPage() {
               </thead>
               <tbody>
                 {clinicServices.map((service) => {
+                  const legacyUltrasound =
+                    service.type === "service" &&
+                    service.master_id === "ultrasound";
                   const isMasterItem =
                     service.master_id === "custom"
                       ? false
@@ -1027,7 +1042,7 @@ export default function ClinicSettingsPage() {
                       <td className="p-2">
                         <select
                           aria-label={t("settings.servicePriceType")}
-                          disabled={isMasterItem}
+                          disabled={isMasterItem && !legacyUltrasound}
                           value={service.type}
                           onChange={(event) => {
                             if (!isClinicServiceType(event.target.value)) return;
@@ -1044,6 +1059,7 @@ export default function ClinicSettingsPage() {
                         >
                           <option value="service">{t("dashboard.services")}</option>
                           <option value="lab">{t("dashboard.lab")}</option>
+                          <option value="radiology">{t("dashboard.radiology")}</option>
                           <option value="supply">{t("dashboard.supplies")}</option>
                         </select>
                       </td>

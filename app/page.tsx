@@ -38,7 +38,7 @@ import {
   labTests,
   medicalSupplies,
 } from "@/lib/medical-data";
-import { masterServices } from "@/lib/master-catalog";
+import { masterRadiology, masterServices } from "@/lib/master-catalog";
 import { formatQueueNumber, getLocalDateString } from "@/lib/utils";
 import PersistentExcelControls from "@/components/PersistentExcelControls";
 import {
@@ -100,6 +100,8 @@ function translateServiceLabel(
   language: "ar" | "en",
   t: (key: TranslationKey) => string,
 ) {
+  if (service === "معمل وأشعة") return t("dashboard.lab");
+  if (service === "أشعة") return t("dashboard.radiology");
   if (language === "ar") return service;
   if (service === "طوارئ") return t("dashboard.emergency");
   if (service === "معمل") return t("dashboard.lab");
@@ -108,7 +110,7 @@ function translateServiceLabel(
   if (service.startsWith("كشف ")) {
     return `${t("dashboard.consultation")} ${service.slice(4)}`;
   }
-  const catalogItem = [...labTests, ...medicalSupplies].find(
+  const catalogItem = [...labTests, ...medicalSupplies, ...masterRadiology].find(
     (item) => item.ar === service,
   );
   return catalogItem?.en ?? service;
@@ -151,7 +153,8 @@ function getInvoiceCategoryLabel(
   const keys: Record<InvoiceCategory, TranslationKey> = {
     consultation: "dashboard.categoryConsultations",
     emergency: "dashboard.categoryEmergency",
-    lab: "dashboard.categoryLabsRadiology",
+    lab: "dashboard.lab",
+    radiology: "dashboard.radiology",
     service: "dashboard.categoryServices",
     supply: "dashboard.categorySupplies",
   };
@@ -176,6 +179,11 @@ const invoiceCategoryStyles: Record<
     border: "border-green-500",
     header: "bg-green-600/20 hover:bg-green-600/30",
     selectedCount: "bg-green-700 text-white",
+  },
+  radiology: {
+    border: "border-cyan-500",
+    header: "bg-cyan-600/20 hover:bg-cyan-600/30",
+    selectedCount: "bg-cyan-700 text-white",
   },
   service: {
     border: "border-purple-500",
@@ -223,6 +231,7 @@ export default function Home() {
     consultation: false,
     emergency: false,
     lab: false,
+    radiology: false,
     service: false,
     supply: false,
   });
@@ -232,6 +241,7 @@ export default function Home() {
     consultation: "",
     emergency: "",
     lab: "",
+    radiology: "",
     service: "",
     supply: "",
   });
@@ -240,17 +250,18 @@ export default function Home() {
   >({ consultation: "", emergency: "" });
   const [referringDoctorIds, setReferringDoctorIds] = useState<
     Record<ClinicServiceType, string>
-  >({ lab: "", service: "", supply: "" });
+  >({ lab: "", radiology: "", service: "", supply: "" });
   const [customItemValues, setCustomItemValues] = useState<
     Record<ClinicServiceType, { name: string; price: string }>
   >({
     lab: { name: "", price: "" },
+    radiology: { name: "", price: "" },
     service: { name: "", price: "" },
     supply: { name: "", price: "" },
   });
   const [showCustomItemForm, setShowCustomItemForm] = useState<
     Record<ClinicServiceType, boolean>
-  >({ lab: false, service: false, supply: false });
+  >({ lab: false, radiology: false, service: false, supply: false });
   const [procedureDetails, setProcedureDetails] = useState("");
 
   // حالات القوائم
@@ -598,6 +609,7 @@ export default function Home() {
         consultation: false,
         emergency: false,
         lab: false,
+        radiology: false,
         service: false,
         supply: false,
       });
@@ -605,17 +617,29 @@ export default function Home() {
         consultation: "",
         emergency: "",
         lab: "",
+        radiology: "",
         service: "",
         supply: "",
       });
       setSelectedDoctorIds({ consultation: "", emergency: "" });
-      setReferringDoctorIds({ lab: "", service: "", supply: "" });
+      setReferringDoctorIds({
+        lab: "",
+        radiology: "",
+        service: "",
+        supply: "",
+      });
       setCustomItemValues({
         lab: { name: "", price: "" },
+        radiology: { name: "", price: "" },
         service: { name: "", price: "" },
         supply: { name: "", price: "" },
       });
-      setShowCustomItemForm({ lab: false, service: false, supply: false });
+      setShowCustomItemForm({
+        lab: false,
+        radiology: false,
+        service: false,
+        supply: false,
+      });
       setProcedureDetails("");
       setPaymentMethod("كاش");
 
@@ -715,6 +739,7 @@ const handleSwap = (patientToSwap: Patient) => {
     "consultation",
     "emergency",
     "lab",
+    "radiology",
     "service",
     "supply",
   ];
@@ -1041,6 +1066,7 @@ const handleSwap = (patientToSwap: Patient) => {
                     const search = catalogSearch[category];
                     const catalogType: ClinicServiceType | null =
                       category === "lab" ||
+                      category === "radiology" ||
                       category === "service" ||
                       category === "supply"
                         ? category

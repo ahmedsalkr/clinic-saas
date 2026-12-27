@@ -12,6 +12,7 @@ import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
 import { getLocalDateString } from "@/lib/utils";
 import { labTests, medicalSupplies } from "@/lib/medical-data";
+import { masterRadiology } from "@/lib/master-catalog";
 import PersistentExcelControls from "@/components/PersistentExcelControls";
 import {
   isPersistentExcelFileActive,
@@ -34,12 +35,14 @@ type RevenueCategory =
   | "consultation"
   | "emergency"
   | "lab"
+  | "radiology"
   | "service"
   | "supply";
 
 interface RevenueInvoiceItem {
   category?: string;
   name?: string;
+  masterId?: string | null;
   doctorName?: string;
   quantity?: number;
   unitPrice?: number;
@@ -75,7 +78,8 @@ const revenueCategoryAliases: Record<string, RevenueCategory> = {
   lab: "lab",
   labs: "lab",
   laboratory: "lab",
-  radiology: "lab",
+  radiology: "radiology",
+  imaging: "radiology",
   service: "service",
   services: "service",
   procedure: "service",
@@ -87,6 +91,7 @@ const revenueCategoryAliases: Record<string, RevenueCategory> = {
   "طوارئ": "emergency",
   "معمل": "lab",
   "معمل وأشعة": "lab",
+  "أشعة": "radiology",
   "خدمات": "service",
   "مستلزمات": "supply",
 };
@@ -105,12 +110,18 @@ function getLegacyPatientCategory(patient: Patient): RevenueCategory {
   if (serviceCategory) return serviceCategory;
   if (/^(كشف|consultation)(?:\s|$|-)/i.test(service)) return "consultation";
   if (/^(طوارئ|emergency)(?:\s|$|-)/i.test(service)) return "emergency";
-  if (/^(معمل|lab|laboratory|radiology)(?:\s|$|-)/i.test(service)) {
-    return "lab";
+  if (/^(معمل|lab|laboratory)(?:\s|$|-)/i.test(service)) return "lab";
+  if (/^(أشعة|radiology|imaging)(?:\s|$|-)/i.test(service)) {
+    return "radiology";
   }
   if (/^(مستلزمات|supply|supplies)(?:\s|$|-)/i.test(service)) return "supply";
   if (labTests.some((item) => item.ar === service || item.en === service)) {
     return "lab";
+  }
+  if (
+    masterRadiology.some((item) => item.ar === service || item.en === service)
+  ) {
+    return "radiology";
   }
   if (
     medicalSupplies.some((item) => item.ar === service || item.en === service)
@@ -258,6 +269,7 @@ export default function AdminDashboard() {
     "consultation",
     "emergency",
     "lab",
+    "radiology",
     "service",
     "supply",
   ];
@@ -268,6 +280,7 @@ export default function AdminDashboard() {
     consultation: new Map(),
     emergency: new Map(),
     lab: new Map(),
+    radiology: new Map(),
     service: new Map(),
     supply: new Map(),
   };
@@ -275,6 +288,7 @@ export default function AdminDashboard() {
     consultation: 0,
     emergency: 0,
     lab: 0,
+    radiology: 0,
     service: 0,
     supply: 0,
   };
@@ -307,9 +321,12 @@ export default function AdminDashboard() {
     const invoiceItems = Array.isArray(patient.items) ? patient.items : [];
     if (invoiceItems.length > 0) {
       invoiceItems.forEach((item) => {
+        const explicitCategory = getRevenueCategory(item.category);
         const category =
-          getRevenueCategory(item.category) ??
-          getLegacyPatientCategory(patient);
+          item.masterId === "ultrasound" &&
+          (!explicitCategory || explicitCategory === "service")
+            ? "radiology"
+            : explicitCategory ?? getLegacyPatientCategory(patient);
         const quantityValue = Number(item.quantity);
         const quantity =
           Number.isFinite(quantityValue) && quantityValue > 0
@@ -365,7 +382,8 @@ export default function AdminDashboard() {
   const revenueCategoryLabels: Record<RevenueCategory, string> = {
     consultation: t("dashboard.categoryConsultations"),
     emergency: t("dashboard.categoryEmergency"),
-    lab: t("dashboard.categoryLabsRadiology"),
+    lab: t("dashboard.lab"),
+    radiology: t("dashboard.radiology"),
     service: t("dashboard.categoryServices"),
     supply: t("dashboard.categorySupplies"),
   };

@@ -7,7 +7,11 @@ import {
   getMasterCatalogItem,
 } from "@/lib/master-catalog";
 
-export type ClinicServiceType = "service" | "lab" | "supply";
+export type ClinicServiceType =
+  | "service"
+  | "lab"
+  | "radiology"
+  | "supply";
 
 export interface ClinicService {
   id: string;
@@ -40,7 +44,12 @@ type PendingClinicServiceChange =
 export function isClinicServiceType(
   value: unknown,
 ): value is ClinicServiceType {
-  return value === "service" || value === "lab" || value === "supply";
+  return (
+    value === "service" ||
+    value === "lab" ||
+    value === "radiology" ||
+    value === "supply"
+  );
 }
 
 export function parseClinicServices(

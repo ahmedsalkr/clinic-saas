@@ -4,7 +4,7 @@ export interface MasterCatalogItem {
   en: string;
 }
 
-export type MasterCatalogType = "service" | "lab" | "supply";
+export type MasterCatalogType = "service" | "lab" | "radiology" | "supply";
 
 export const masterServices: MasterCatalogItem[] = [
   { id: "internal_medicine", ar: "كشف باطنة", en: "Internal Medicine Consultation" },
@@ -45,7 +45,6 @@ export const masterServices: MasterCatalogItem[] = [
   { id: "bandage_change", ar: "تغيير ضمادة", en: "Bandage Change" },
   { id: "physical_therapy_session", ar: "جلسة علاج طبيعي", en: "Physical Therapy Session" },
   { id: "eeg", ar: "رسم مخ", en: "Electroencephalogram (EEG)" },
-  { id: "ultrasound", ar: "سونار", en: "Ultrasound Scan" },
   { id: "superficial_foreign_body_removal", ar: "إزالة جسم غريب سطحي", en: "Superficial Foreign Body Removal" },
 ];
 
@@ -94,6 +93,13 @@ export const masterLabs: MasterCatalogItem[] = [
   { id: "mediterranean_fever", ar: "حمى البحر المتوسط", en: "Familial Mediterranean Fever Test" },
   { id: "blood_gas", ar: "تحليل غازات الدم", en: "Blood Gas Analysis" },
   { id: "throat_swab", ar: "مسحة حلق", en: "Throat Swab" },
+];
+
+export const masterRadiology: MasterCatalogItem[] = [
+  { id: "x_ray", ar: "أشعة سينية", en: "X-ray" },
+  { id: "ultrasound", ar: "سونار", en: "Ultrasound Scan" },
+  { id: "ct_scan", ar: "أشعة مقطعية CT", en: "CT Scan" },
+  { id: "mri_scan", ar: "رنين مغناطيسي MRI", en: "MRI Scan" },
 ];
 
 export const masterSupplies: MasterCatalogItem[] = [
@@ -161,7 +167,9 @@ export function getMasterCatalogItem(
       ? masterServices
       : type === "lab"
         ? masterLabs
-        : masterSupplies;
+        : type === "radiology"
+          ? masterRadiology
+          : masterSupplies;
   return items.find((item) => item.id === id);
 }
 
@@ -174,6 +182,8 @@ export function findMasterCatalogItemByName(
       ? masterServices
       : type === "lab"
         ? masterLabs
-        : masterSupplies;
+        : type === "radiology"
+          ? masterRadiology
+          : masterSupplies;
   return items.find((item) => item.ar === name || item.en === name);
 }
