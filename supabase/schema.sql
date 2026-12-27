@@ -1,6 +1,13 @@
 -- ⚠️⚠️⚠️ WARNING / تحذير ⚠️⚠️⚠️
 -- This file defines the database schema and data policies.
 -- Any change to this file may affect existing user data.
+-- Migration strategy: keep changes additive and backward-compatible. For existing
+-- deployments, add an ordered, idempotent SQL file under supabase/migrations/ and
+-- apply it with `npm run db:migrate`; do not use this bootstrap snapshot as a
+-- production migration runner.
+-- This snapshot includes DROP statements to replace constraints, policies, and
+-- functions. Back up the database first with `scripts/backup-db.ps1` before
+-- applying this file or any migration. Data migrations must preserve clinic_id.
 -- Before applying changes:
 --   1. Take a backup of your Supabase database.
 --   2. Review the diff carefully.
