@@ -10,6 +10,7 @@ import AuthSessionListener from "@/components/AuthSessionListener";
 import PersistentJsonAutoSync from "@/components/PersistentJsonAutoSync";
 import SubscriptionGate from "@/components/SubscriptionGate";
 import LoadingOverlay from "@/components/LoadingOverlay";
+import VersionBadge from "@/components/VersionBadge";
 import { NavigationLoadingProvider } from "@/lib/navigation-context";
 
 const geistSans = Geist({
@@ -50,6 +51,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <SubscriptionGate>{children}</SubscriptionGate>
           </NavigationLoadingProvider>
         </LanguageProvider>
+        <VersionBadge />
       </body>
     </html>
   );
