@@ -1766,7 +1766,7 @@ const handleSwap = (patientToSwap: Patient) => {
               }}
             >
               <span>
-                <strong>{t("dashboard.queueNumber")}:</strong>{" "}
+                <strong>#</strong>{" "}
                 {formatQueueNumber(printData.queueNumber)}
               </span>
               <span>
@@ -1788,9 +1788,6 @@ const handleSwap = (patientToSwap: Patient) => {
             >
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 <strong>{t("dashboard.name")}:</strong> {printData.name}
-              </span>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                <strong>{t("dashboard.phone")}:</strong> {printData.phone || "—"}
               </span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 <strong>{t("dashboard.age")}:</strong> {printData.age || "—"}
