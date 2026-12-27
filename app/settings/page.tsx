@@ -98,6 +98,12 @@ function getMasterCatalogSelections(
   const selections: Record<string, MasterCatalogSelection> = {};
   for (const group of masterCatalogGroups) {
     for (const item of group.items) {
+      const key = masterCatalogKey(group.type, item.id);
+      selections[key] = {
+        checked: false,
+        price:
+          item.defaultPrice === undefined ? "" : String(item.defaultPrice),
+      };
       const service =
         services.find(
           (serviceItem) =>
@@ -112,7 +118,7 @@ function getMasterCatalogSelections(
             )
           : undefined);
       if (service) {
-        selections[masterCatalogKey(group.type, item.id)] = {
+        selections[key] = {
           checked: true,
           price: String(service.default_price),
         };
