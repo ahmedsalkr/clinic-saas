@@ -1790,9 +1790,6 @@ const handleSwap = (patientToSwap: Patient) => {
                 <strong>{t("dashboard.name")}:</strong> {printData.name}
               </span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                <strong>{t("dashboard.age")}:</strong> {printData.age || "—"}
-              </span>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 <strong>{t("dashboard.printDoctor")}:</strong>{" "}
                 {printData.doctorName || "—"}
               </span>
