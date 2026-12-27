@@ -213,6 +213,7 @@
   "dashboard.recoveryWish": "نتمني لكم الشفاء العاجل - يرجى الانتظار في صالة الانتظار",
   "doctors.title": "إدارة الأطباء",
   "doctors.backHome": "العودة للرئيسية",
+  "doctors.adminOnly": "ليس لديك صلاحية لإدارة الأطباء. يرجى التواصل مع المدير.",
   "doctors.addTitle": "إضافة دكتور جديد",
   "doctors.editTitle": "تعديل بيانات الدكتور",
   "doctors.name": "اسم الدكتور",

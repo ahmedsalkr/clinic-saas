@@ -821,16 +821,17 @@ const handleSwap = (patientToSwap: Patient) => {
                 </>
               )}
 
-            {/* زر إدارة الأطباء (يمكن للمدير والموظف رؤيته إذا أردت، أو حذفه من هنا) */}
-            <button
-              type="button"
-              disabled={isNavigating}
-              onClick={() => navigate("/doctors")}
-              aria-label={t("nav.manageDoctors")}
-              className="min-h-10 rounded-lg border border-purple-200 bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-800 transition-transform hover:bg-purple-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-purple-700 dark:bg-purple-950/40 dark:text-purple-200 dark:hover:bg-purple-900/60"
-            >
-              {t("nav.manageDoctors")}
-            </button>
+            {userRole === "admin" && (
+              <button
+                type="button"
+                disabled={isNavigating}
+                onClick={() => navigate("/doctors")}
+                aria-label={t("nav.manageDoctors")}
+                className="min-h-10 rounded-lg border border-purple-200 bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-800 transition-transform hover:bg-purple-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-purple-700 dark:bg-purple-950/40 dark:text-purple-200 dark:hover:bg-purple-900/60"
+              >
+                {t("nav.manageDoctors")}
+              </button>
+            )}
 
             {/* زر تسجيل الخروج (للجميع) */}
             <button

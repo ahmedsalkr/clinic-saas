@@ -323,7 +323,31 @@ function mergeRemoteRecords(
   collection: ClinicCollection,
   remoteRecords: RemoteRecord[],
   pendingChanges: PendingChange[],
+  readOnly = false,
 ) {
+  if (readOnly) {
+    const records = new Map<string, ClinicRecord>();
+    for (const remote of remoteRecords) {
+      if (remote.collection !== collection || remote.deleted_at) continue;
+
+      const remoteTime = Date.parse(remote.updated_at);
+      if (!Number.isFinite(remoteTime)) {
+        throw new Error(`Invalid update time for record ${remote.record_id}.`);
+      }
+      if (!remote.payload) {
+        throw new Error(`Missing payload for record ${remote.record_id}.`);
+      }
+      records.set(remote.record_id, {
+        ...remote.payload,
+        id: remote.record_id,
+        _syncUpdatedAt: remoteTime,
+      });
+    }
+
+    writeLocalRecords(collection, [...records.values()]);
+    return pendingChanges.filter((change) => change.collection !== collection);
+  }
+
   const pendingIds = new Set(
     pendingChanges
       .filter((change) => change.collection === collection)
@@ -445,9 +469,29 @@ export async function syncClinicData() {
   if (typeof workspace.clinic_id !== "string") {
     throw new Error("The signed-in clinic context is invalid.");
   }
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", session.user.id)
+    .maybeSingle();
+  if (profileError) throw profileError;
+  if (profile?.role !== "admin" && profile?.role !== "employee") {
+    throw new Error("The signed-in clinic role is invalid.");
+  }
+  const canManageDoctors = profile.role === "admin";
+
   localStorage.setItem("clinic:active-id", workspace.clinic_id);
 
   let outbox = readOutbox();
+  if (!canManageDoctors) {
+    const authorizedChanges = outbox.filter(
+      (change) => change.collection !== "doctors",
+    );
+    if (authorizedChanges.length !== outbox.length) {
+      outbox = authorizedChanges;
+      writeOutbox(outbox);
+    }
+  }
   if (outbox.length > 0) {
     const { data: serverTimeData, error: serverTimeError } =
       await supabase.rpc("get_clinic_server_time");
@@ -547,7 +591,12 @@ export async function syncClinicData() {
   }
 
   for (const collection of clinicCollections) {
-    outbox = mergeRemoteRecords(collection, remoteRecords, outbox);
+    outbox = mergeRemoteRecords(
+      collection,
+      remoteRecords,
+      outbox,
+      collection === "doctors" && !canManageDoctors,
+    );
   }
   writeOutbox(outbox);
   window.dispatchEvent(new Event("clinic-data-updated"));

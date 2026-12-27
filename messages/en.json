@@ -213,6 +213,7 @@
   "dashboard.recoveryWish": "We wish you a speedy recovery. Please wait in the waiting room.",
   "doctors.title": "Manage doctors",
   "doctors.backHome": "Back to home",
+  "doctors.adminOnly": "You do not have permission to manage doctors. Please contact your administrator.",
   "doctors.addTitle": "Add a new doctor",
   "doctors.editTitle": "Edit doctor details",
   "doctors.name": "Doctor name",

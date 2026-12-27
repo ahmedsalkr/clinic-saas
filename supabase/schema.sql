@@ -569,6 +569,11 @@ begin
   )
   where incoming.collection in ('patients', 'doctors', 'expenses')
     and incoming.record_id is not null
+    -- Ignore employee doctor writes without rejecting mixed offline-sync batches.
+    and (
+      incoming.collection <> 'doctors'
+      or public.current_user_role() = 'admin'
+    )
   on conflict (clinic_id, collection, record_id) do update
   set
     payload = excluded.payload,

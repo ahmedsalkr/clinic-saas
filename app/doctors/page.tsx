@@ -62,6 +62,7 @@ export default function DoctorsPage() {
   const { direction } = useLanguage();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [profileError, setProfileError] = useState("");
+  const [userRole, setUserRole] = useState<"admin" | "employee" | null>(null);
   const [room, setRoom] = useState("");
   const [editingDoctorId, setEditingDoctorId] = useState<string | null>(null);
 
@@ -88,6 +89,7 @@ export default function DoctorsPage() {
           return;
         }
         cacheProfile(profile);
+        setUserRole(profile.role);
         refreshDoctors();
       })
       .catch((error: unknown) => {
@@ -113,6 +115,7 @@ export default function DoctorsPage() {
 
   const handleSaveDoctor = (e: React.FormEvent) => {
     e.preventDefault();
+    if (userRole !== "admin") return;
     if (!name || !price) {
       alert(t("doctors.required"));
       return;
@@ -139,6 +142,7 @@ export default function DoctorsPage() {
   };
 
   const editDoctor = (doctor: Doctor) => {
+    if (userRole !== "admin") return;
     setEditingDoctorId(doctor.id);
     setName(doctor.name);
     setSpecialty(doctor.specialty);
@@ -149,6 +153,7 @@ export default function DoctorsPage() {
   };
 
   const deleteDoctor = (id: string) => {
+    if (userRole !== "admin") return;
     if (confirm(t("doctors.deleteConfirm"))) {
       const updated = doctors.filter((d) => d.id !== id);
       setDoctors(updated);
@@ -172,6 +177,40 @@ export default function DoctorsPage() {
             {t("common.retry")}
           </button>
         </div>
+      </main>
+    );
+  }
+
+  if (userRole === "employee") {
+    return (
+      <main
+        dir={direction}
+        className="flex min-h-screen items-center justify-center bg-gray-100 p-6"
+      >
+        <div className="space-y-4 rounded-xl bg-white p-6 text-center shadow">
+          <p role="alert" className="text-red-700">
+            {t("doctors.adminOnly")}
+          </p>
+          <button
+            type="button"
+            disabled={isNavigating}
+            onClick={() => navigate("/")}
+            className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
+          >
+            {t("doctors.backHome")}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (userRole !== "admin") {
+    return (
+      <main
+        dir={direction}
+        className="flex min-h-screen items-center justify-center bg-gray-100 p-6"
+      >
+        <p role="status">{t("common.loadingPleaseWait")}</p>
       </main>
     );
   }
