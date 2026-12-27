@@ -335,7 +335,7 @@ export default function OfflineSync() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-3 left-3 z-50 max-w-sm rounded-lg bg-gray-900 px-4 py-2 text-sm text-white shadow-lg"
+      className="fixed bottom-3 start-3 z-50 max-w-[calc(100vw-10rem)] rounded-lg bg-gray-900 px-4 py-2 text-sm text-white shadow-lg print:hidden"
     >
       {text}
     </div>
