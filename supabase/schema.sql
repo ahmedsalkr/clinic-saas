@@ -1,3 +1,12 @@
+-- ⚠️⚠️⚠️ WARNING / تحذير ⚠️⚠️⚠️
+-- This file defines the database schema and data policies.
+-- Any change to this file may affect existing user data.
+-- Before applying changes:
+--   1. Take a backup of your Supabase database.
+--   2. Review the diff carefully.
+--   3. Apply changes in a test environment first if possible.
+-- ⚠️⚠️⚠️
+
 create extension if not exists pgcrypto;
 
 create table if not exists public.clinics (
