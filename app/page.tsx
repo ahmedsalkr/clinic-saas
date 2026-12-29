@@ -267,6 +267,18 @@ export default function Home() {
   const [patientPhone, setPatientPhone] = useState("");
   const [patientAge, setPatientAge] = useState("");
   const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([]);
+  const [pendingInvoiceItems, setPendingInvoiceItems] = useState<
+    Record<InvoiceCategory, InvoiceItem[]>
+  >({
+    consultation: [],
+    emergency: [],
+    lab: [],
+    radiology: [],
+    service: [],
+    supply: [],
+  });
+  const [showInvoiceAddConfirmation, setShowInvoiceAddConfirmation] =
+    useState(false);
   const [openCategories, setOpenCategories] = useState<
     Record<InvoiceCategory, boolean>
   >({
@@ -480,7 +492,7 @@ export default function Home() {
     return `${stationId}-${currentQueue.toString().padStart(3, "0")}`;
   };
 
-  const appendCustomItemToInvoice = (
+  const appendCustomItemToPendingSelection = (
     category: ClinicServiceType,
     name: string,
     price: number,
@@ -489,23 +501,26 @@ export default function Home() {
     const referringDoctor = doctors.find(
       (doctor) => doctor.id === referringDoctorIds[category],
     );
-    setInvoiceItems((items) => [
+    setPendingInvoiceItems((items) => ({
       ...items,
-      {
-        id: crypto.randomUUID(),
-        category,
-        masterId: service?.master_id ?? null,
-        name: service
-          ? getClinicServiceDisplayName(service, language)
-          : name,
-        unitPrice: service?.default_price ?? price,
-        quantity: 1,
-        isCustom: service ? !service.master_id : true,
-        doctorName: referringDoctor?.name,
-        room: referringDoctor?.room || undefined,
-      },
-    ]);
-    setOpenCategories((current) => ({ ...current, [category]: false }));
+      [category]: [
+        ...items[category],
+        {
+          id: crypto.randomUUID(),
+          category,
+          masterId: service?.master_id ?? null,
+          name: service
+            ? getClinicServiceDisplayName(service, language)
+            : name,
+          unitPrice: service?.default_price ?? price,
+          quantity: 1,
+          isCustom: service ? !service.master_id : true,
+          doctorName: referringDoctor?.name,
+          room: referringDoctor?.room || undefined,
+        },
+      ],
+    }));
+    setShowInvoiceAddConfirmation(false);
     setCustomItemValues((current) => ({
       ...current,
       [category]: { name: "", price: "" },
@@ -516,7 +531,9 @@ export default function Home() {
     }));
   };
 
-  const addCustomItemToInvoice = async (category: ClinicServiceType) => {
+  const addCustomItemToPendingSelection = async (
+    category: ClinicServiceType,
+  ) => {
     const values = customItemValues[category];
     const name = values.name.trim();
     const price = Number(values.price);
@@ -531,7 +548,7 @@ export default function Home() {
     }
     if (isSavingCustomItem) return;
     if (userRole === "employee") {
-      appendCustomItemToInvoice(category, name, price);
+      appendCustomItemToPendingSelection(category, name, price);
       setServiceCatalogError(t("dashboard.customItemCatalogAdminOnly"));
       return;
     }
@@ -562,7 +579,7 @@ export default function Home() {
             a.type.localeCompare(b.type) || a.name.localeCompare(b.name),
         ),
       );
-      appendCustomItemToInvoice(category, name, price, savedService);
+      appendCustomItemToPendingSelection(category, name, price, savedService);
     } catch (error) {
       console.error(
         "Unable to save a registration custom item to the catalog.",
@@ -576,6 +593,13 @@ export default function Home() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const hasPendingSelections =
+      Object.values(pendingInvoiceItems).some((items) => items.length > 0) ||
+      Object.values(selectedDoctorIds).some(Boolean);
+    if (hasPendingSelections) {
+      alert(t("dashboard.addPendingBeforeSave"));
+      return;
+    }
     const totalAmount = calculateServiceTotal(
       invoiceItems.reduce(
         (sum, item) => sum + item.unitPrice * item.quantity,
@@ -671,6 +695,15 @@ export default function Home() {
       setPatientPhone("");
       setPatientAge("");
       setInvoiceItems([]);
+      setPendingInvoiceItems({
+        consultation: [],
+        emergency: [],
+        lab: [],
+        radiology: [],
+        service: [],
+        supply: [],
+      });
+      setShowInvoiceAddConfirmation(false);
       setOpenCategories({
         consultation: false,
         emergency: false,
@@ -1184,9 +1217,11 @@ const handleSwap = (patientToSwap: Patient) => {
                   {serviceCategories.map((category) => {
                     const isOpen = openCategories[category];
                     const categoryStyle = invoiceCategoryStyles[category];
-                    const selectedCount = invoiceItems.filter(
+                    const invoicedCount = invoiceItems.filter(
                       (item) => item.category === category,
                     ).length;
+                    const categoryPendingItems =
+                      pendingInvoiceItems[category];
                     const search = catalogSearch[category];
                     const catalogType: ClinicServiceType | null =
                       category === "lab" ||
@@ -1247,6 +1282,36 @@ const handleSwap = (patientToSwap: Patient) => {
                     const selectedDoctor = categoryDoctors.find(
                       (doctor) => doctor.id === selectedDoctorId,
                     );
+                    const pendingDoctorItem: InvoiceItem | null =
+                      selectedDoctor && doctorCategory
+                        ? {
+                            id: `pending-doctor-${selectedDoctor.id}`,
+                            category: doctorCategory,
+                            masterId: null,
+                            name: `${t(
+                              doctorCategory === "emergency"
+                                ? "dashboard.categoryEmergency"
+                                : "dashboard.consultation",
+                            )} - ${selectedDoctor.name}`,
+                            unitPrice: selectedDoctor.price,
+                            quantity: 1,
+                            isCustom: false,
+                            doctorName: selectedDoctor.name,
+                            room: selectedDoctor.room || undefined,
+                          }
+                        : null;
+                    const pendingItemsForCategory = [
+                      ...categoryPendingItems,
+                      ...(pendingDoctorItem ? [pendingDoctorItem] : []),
+                    ];
+                    const pendingCount = pendingItemsForCategory.length;
+                    const selectedCount = invoicedCount + pendingCount;
+                    const pendingSubtotal = pendingItemsForCategory.reduce(
+                      (sum, item) =>
+                        sum +
+                        calculateServiceTotal(item.quantity, item.unitPrice),
+                      0,
+                    );
                     const suggestionsAreVisible =
                       doctorCategory !== null &&
                       doctorSuggestionsOpen[doctorCategory] &&
@@ -1260,6 +1325,7 @@ const handleSwap = (patientToSwap: Patient) => {
                         ...current,
                         [doctorCategory]: doctor.id,
                       }));
+                      setShowInvoiceAddConfirmation(false);
                       setDoctorSearchTerm((current) => ({
                         ...current,
                         [doctorCategory]: "",
@@ -1272,6 +1338,43 @@ const handleSwap = (patientToSwap: Patient) => {
                         ...current,
                         [doctorCategory]: -1,
                       }));
+                    };
+                    const addPendingItemsToInvoice = () => {
+                      if (pendingItemsForCategory.length === 0) return;
+                      setInvoiceItems((items) => [
+                        ...items,
+                        ...pendingItemsForCategory.map((item) => ({
+                          ...item,
+                          id: crypto.randomUUID(),
+                        })),
+                      ]);
+                      setPendingInvoiceItems((items) => ({
+                        ...items,
+                        [category]: [],
+                      }));
+                      if (doctorCategory) {
+                        setSelectedDoctorIds((current) => ({
+                          ...current,
+                          [doctorCategory]: "",
+                        }));
+                        setDoctorSearchTerm((current) => ({
+                          ...current,
+                          [doctorCategory]: "",
+                        }));
+                        setDoctorSuggestionsOpen((current) => ({
+                          ...current,
+                          [doctorCategory]: false,
+                        }));
+                        setActiveDoctorSuggestionIndex((current) => ({
+                          ...current,
+                          [doctorCategory]: -1,
+                        }));
+                      }
+                      setOpenCategories((current) => ({
+                        ...current,
+                        [category]: false,
+                      }));
+                      setShowInvoiceAddConfirmation(true);
                     };
 
                     return (
@@ -1544,57 +1647,6 @@ const handleSwap = (patientToSwap: Patient) => {
                                     {t("dashboard.selectDoctor")}
                                   </p>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const doctor = selectedDoctor;
-                                    if (!doctorCategory || !doctor) {
-                                      alert(t("dashboard.doctorRequired"));
-                                      return;
-                                    }
-                                    setInvoiceItems((items) => [
-                                      ...items,
-                                      {
-                                        id: crypto.randomUUID(),
-                                        category,
-                                        masterId: null,
-                                        name: `${t(
-                                          category === "emergency"
-                                            ? "dashboard.categoryEmergency"
-                                            : "dashboard.consultation",
-                                        )} - ${doctor.name}`,
-                                        unitPrice: doctor.price,
-                                        quantity: 1,
-                                        isCustom: false,
-                                        doctorName: doctor.name,
-                                        room: doctor.room || undefined,
-                                      },
-                                    ]);
-                                    setSelectedDoctorIds((current) => ({
-                                      ...current,
-                                      [doctorCategory]: "",
-                                    }));
-                                    setDoctorSearchTerm((current) => ({
-                                      ...current,
-                                      [doctorCategory]: "",
-                                    }));
-                                    setDoctorSuggestionsOpen((current) => ({
-                                      ...current,
-                                      [doctorCategory]: false,
-                                    }));
-                                    setActiveDoctorSuggestionIndex((current) => ({
-                                      ...current,
-                                      [doctorCategory]: -1,
-                                    }));
-                                    setOpenCategories((current) => ({
-                                      ...current,
-                                      [category]: false,
-                                    }));
-                                  }}
-                                  className="w-full rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700"
-                                >
-                                  {t("dashboard.addDoctorToInvoice")}
-                                </button>
                               </div>
                             )}
 
@@ -1660,55 +1712,91 @@ const handleSwap = (patientToSwap: Patient) => {
                                         service,
                                         language,
                                       );
+                                      const pendingItem =
+                                        categoryPendingItems.find(
+                                          (item) =>
+                                            item.name === name &&
+                                            item.masterId ===
+                                              (service.master_id ?? null),
+                                        );
                                       return (
                                         <li
                                           key={service.id}
                                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 p-3"
                                         >
-                                          <span className="min-w-0 flex-1">
+                                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                                            <input
+                                              type="checkbox"
+                                              checked={Boolean(pendingItem)}
+                                              onChange={(event) => {
+                                                setShowInvoiceAddConfirmation(
+                                                  false,
+                                                );
+                                                if (
+                                                  !event.target.checked &&
+                                                  pendingItem
+                                                ) {
+                                                  setPendingInvoiceItems(
+                                                    (items) => ({
+                                                      ...items,
+                                                      [catalogType]:
+                                                        items[
+                                                          catalogType
+                                                        ].filter(
+                                                          (item) =>
+                                                            item.id !==
+                                                            pendingItem.id,
+                                                        ),
+                                                    }),
+                                                  );
+                                                  return;
+                                                }
+                                                if (event.target.checked) {
+                                                  const referringDoctor =
+                                                    doctors.find(
+                                                      (doctor) =>
+                                                        doctor.id ===
+                                                        referringDoctorIds[
+                                                          catalogType
+                                                        ],
+                                                    );
+                                                  setPendingInvoiceItems(
+                                                    (items) => ({
+                                                      ...items,
+                                                      [catalogType]: [
+                                                        ...items[catalogType],
+                                                        {
+                                                          id: crypto.randomUUID(),
+                                                          category:
+                                                            service.type,
+                                                          masterId:
+                                                            service.master_id ??
+                                                            null,
+                                                          name,
+                                                          unitPrice:
+                                                            service.default_price,
+                                                          quantity: 1,
+                                                          isCustom:
+                                                            !service.master_id,
+                                                          doctorName:
+                                                            referringDoctor?.name,
+                                                          room:
+                                                            referringDoctor?.room ||
+                                                            undefined,
+                                                        },
+                                                      ],
+                                                    }),
+                                                  );
+                                                }
+                                              }}
+                                              className="h-4 w-4 accent-blue-600"
+                                            />
                                             {name}
-                                          </span>
+                                          </label>
                                           <span className="text-sm text-gray-600">
                                             {service.default_price}{" "}
                                             {t("common.currency")}
                                           </span>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const referringDoctor = doctors.find(
-                                                (doctor) =>
-                                                  doctor.id ===
-                                                  referringDoctorIds[catalogType],
-                                              );
-                                              setInvoiceItems((items) => [
-                                                ...items,
-                                                {
-                                                  id: crypto.randomUUID(),
-                                                  category: service.type,
-                                                  masterId:
-                                                    service.master_id ?? null,
-                                                  name,
-                                                  unitPrice:
-                                                    service.default_price,
-                                                  quantity: 1,
-                                                  isCustom:
-                                                    !service.master_id,
-                                                  doctorName:
-                                                    referringDoctor?.name,
-                                                  room:
-                                                    referringDoctor?.room ||
-                                                    undefined,
-                                                },
-                                              ]);
-                                              setOpenCategories((current) => ({
-                                                ...current,
-                                                [category]: false,
-                                              }));
-                                            }}
-                                            className="rounded bg-blue-100 px-3 py-2 font-semibold text-blue-700 hover:bg-blue-200"
-                                          >
-                                            {t("dashboard.addInvoiceItem")}
-                                          </button>
                                         </li>
                                       );
                                     })}
@@ -1779,24 +1867,171 @@ const handleSwap = (patientToSwap: Patient) => {
                                       type="button"
                                       disabled={isSavingCustomItem}
                                       onClick={() =>
-                                        void addCustomItemToInvoice(catalogType)
+                                        void addCustomItemToPendingSelection(
+                                          catalogType,
+                                        )
                                       }
                                       className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-50 sm:col-span-3"
                                     >
                                       {isSavingCustomItem
                                         ? t("settings.saving")
-                                        : t("dashboard.addInvoiceItem")}
+                                        : t("dashboard.addToPending")}
                                     </button>
                                   </div>
                                 )}
                               </>
                             )}
+                            <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-950/30">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h4 className="font-semibold text-gray-800 dark:text-gray-100">
+                                  {t("dashboard.pendingItems")}
+                                  {pendingCount > 0 && (
+                                    <span className="ms-2 rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800 dark:bg-blue-900 dark:text-blue-100">
+                                      {pendingCount}
+                                    </span>
+                                  )}
+                                </h4>
+                              </div>
+                              {pendingCount > 0 ? (
+                                <>
+                                  <ul className="space-y-2">
+                                    {pendingItemsForCategory.map((item) => {
+                                      const isPendingDoctor =
+                                        item.id === pendingDoctorItem?.id;
+                                      return (
+                                        <li
+                                          key={item.id}
+                                          className="flex flex-wrap items-center gap-2 rounded-lg bg-white p-2 dark:bg-gray-800"
+                                        >
+                                          <span className="min-w-0 flex-1 font-medium">
+                                            {item.name}
+                                          </span>
+                                          {!isPendingDoctor && (
+                                            <label className="flex items-center gap-1 text-sm">
+                                              {t("dashboard.quantity")}
+                                              <input
+                                                type="number"
+                                                min="1"
+                                                step="1"
+                                                value={item.quantity}
+                                                onChange={(event) => {
+                                                  const quantity = Number(
+                                                    event.target.value,
+                                                  );
+                                                  if (
+                                                    !Number.isInteger(
+                                                      quantity,
+                                                    ) ||
+                                                    quantity < 1
+                                                  ) {
+                                                    return;
+                                                  }
+                                                  setPendingInvoiceItems(
+                                                    (items) => ({
+                                                      ...items,
+                                                      [category]: items[
+                                                        category
+                                                      ].map((pendingItem) =>
+                                                        pendingItem.id ===
+                                                        item.id
+                                                          ? {
+                                                              ...pendingItem,
+                                                              quantity,
+                                                            }
+                                                          : pendingItem,
+                                                      ),
+                                                    }),
+                                                  );
+                                                }}
+                                                className="w-16 rounded border border-gray-300 p-1 dark:border-gray-600 dark:bg-gray-700"
+                                                aria-label={`${t("dashboard.quantity")} ${item.name}`}
+                                              />
+                                            </label>
+                                          )}
+                                          <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">
+                                            {item.quantity} × {item.unitPrice} ={" "}
+                                            {calculateServiceTotal(
+                                              item.quantity,
+                                              item.unitPrice,
+                                            )}{" "}
+                                            {t("common.currency")}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              if (
+                                                isPendingDoctor &&
+                                                doctorCategory
+                                              ) {
+                                                setSelectedDoctorIds(
+                                                  (current) => ({
+                                                    ...current,
+                                                    [doctorCategory]: "",
+                                                  }),
+                                                );
+                                              } else {
+                                                setPendingInvoiceItems(
+                                                  (items) => ({
+                                                    ...items,
+                                                    [category]: items[
+                                                      category
+                                                    ].filter(
+                                                      (pendingItem) =>
+                                                        pendingItem.id !==
+                                                        item.id,
+                                                    ),
+                                                  }),
+                                                );
+                                              }
+                                              setShowInvoiceAddConfirmation(
+                                                false,
+                                              );
+                                            }}
+                                            className="rounded bg-red-100 px-2 py-1 text-sm font-semibold text-red-700 hover:bg-red-200"
+                                          >
+                                            {t("dashboard.removeItem")}
+                                          </button>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                  <div className="flex items-center justify-between border-t border-blue-200 pt-2 font-bold dark:border-blue-800">
+                                    <span>{t("dashboard.pendingSubtotal")}</span>
+                                    <span>
+                                      {pendingSubtotal}{" "}
+                                      {t("common.currency")}
+                                    </span>
+                                  </div>
+                                </>
+                              ) : (
+                                <p className="text-sm text-gray-500 dark:text-gray-400">
+                                  {t("dashboard.noPendingItems")}
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                disabled={pendingCount === 0}
+                                onClick={addPendingItemsToInvoice}
+                                className="w-full rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {t("dashboard.addToInvoice")}
+                              </button>
+                            </div>
                           </div>
                         )}
                       </section>
                     );
                   })}
                 </div>
+
+                {showInvoiceAddConfirmation && (
+                  <p
+                    role="status"
+                    className="rounded-lg bg-green-100 p-3 font-semibold text-green-800 dark:bg-green-900/40 dark:text-green-200"
+                  >
+                    {t("dashboard.itemsAddedToInvoice")}
+                  </p>
+                )}
 
                 {serviceCategories.some(
                   (category) =>
