@@ -139,6 +139,8 @@
   "dashboard.searchDoctor": "Search for a doctor",
   "dashboard.searchDoctorPlaceholder": "Search for a doctor...",
   "dashboard.noMatchingDoctors": "No matching doctors",
+  "dashboard.selectedDoctor": "Selected doctor",
+  "dashboard.room": "Room",
   "dashboard.itemName": "Item name",
   "dashboard.addInvoiceItem": "Add to invoice",
   "dashboard.addCustomInvoiceItem": "Add a custom item",

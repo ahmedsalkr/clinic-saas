@@ -287,7 +287,17 @@ export default function Home() {
     service: "",
     supply: "",
   });
-  const [doctorSearchTerm, setDoctorSearchTerm] = useState("");
+  const [doctorSearchTerm, setDoctorSearchTerm] = useState<
+    Record<"consultation" | "emergency", string>
+  >({ consultation: "", emergency: "" });
+  const [doctorSuggestionsOpen, setDoctorSuggestionsOpen] = useState<
+    Record<"consultation" | "emergency", boolean>
+  >({ consultation: false, emergency: false });
+  const [activeDoctorSuggestionIndex, setActiveDoctorSuggestionIndex] =
+    useState<Record<"consultation" | "emergency", number>>({
+      consultation: -1,
+      emergency: -1,
+    });
   const [selectedDoctorIds, setSelectedDoctorIds] = useState<
     Record<"consultation" | "emergency", string>
   >({ consultation: "", emergency: "" });
@@ -677,7 +687,9 @@ export default function Home() {
         service: "",
         supply: "",
       });
-      setDoctorSearchTerm("");
+      setDoctorSearchTerm({ consultation: "", emergency: "" });
+      setDoctorSuggestionsOpen({ consultation: false, emergency: false });
+      setActiveDoctorSuggestionIndex({ consultation: -1, emergency: -1 });
       setSelectedDoctorIds({ consultation: "", emergency: "" });
       setReferringDoctorIds({
         lab: "",
@@ -1208,8 +1220,15 @@ const handleSwap = (patientToSwap: Patient) => {
                         : category === "consultation"
                           ? doctors
                           : [];
+                    const doctorCategory =
+                      category === "consultation" || category === "emergency"
+                        ? category
+                        : null;
+                    const doctorSearchValue = doctorCategory
+                      ? doctorSearchTerm[doctorCategory]
+                      : "";
                     const normalizedDoctorSearch =
-                      doctorSearchTerm.trim().toLocaleLowerCase();
+                      doctorSearchValue.trim().toLocaleLowerCase();
                     const filteredCategoryDoctors = categoryDoctors.filter(
                       (doctor) =>
                         [
@@ -1222,11 +1241,47 @@ const handleSwap = (patientToSwap: Patient) => {
                             .includes(normalizedDoctorSearch),
                         ),
                     );
+                    const selectedDoctorId = doctorCategory
+                      ? selectedDoctorIds[doctorCategory]
+                      : "";
+                    const selectedDoctor = categoryDoctors.find(
+                      (doctor) => doctor.id === selectedDoctorId,
+                    );
+                    const suggestionsAreVisible =
+                      doctorCategory !== null &&
+                      doctorSuggestionsOpen[doctorCategory] &&
+                      normalizedDoctorSearch.length > 0;
+                    const activeSuggestionIndex = doctorCategory
+                      ? activeDoctorSuggestionIndex[doctorCategory]
+                      : 0;
+                    const selectCategoryDoctor = (doctor: Doctor) => {
+                      if (!doctorCategory) return;
+                      setSelectedDoctorIds((current) => ({
+                        ...current,
+                        [doctorCategory]: doctor.id,
+                      }));
+                      setDoctorSearchTerm((current) => ({
+                        ...current,
+                        [doctorCategory]: "",
+                      }));
+                      setDoctorSuggestionsOpen((current) => ({
+                        ...current,
+                        [doctorCategory]: false,
+                      }));
+                      setActiveDoctorSuggestionIndex((current) => ({
+                        ...current,
+                        [doctorCategory]: -1,
+                      }));
+                    };
 
                     return (
                       <section
                         key={category}
-                        className={`overflow-hidden rounded-lg border ${categoryStyle.border} bg-white`}
+                        className={`relative rounded-lg border ${
+                          isOpen && doctorCategory
+                            ? "overflow-visible"
+                            : "overflow-hidden"
+                        } ${categoryStyle.border} bg-white`}
                       >
                         <button
                           type="button"
@@ -1293,71 +1348,207 @@ const handleSwap = (patientToSwap: Patient) => {
                                 >
                                   {t("dashboard.searchDoctor")}
                                 </label>
-                                <input
-                                  id={`category-search-${category}`}
-                                  type="search"
-                                  value={doctorSearchTerm}
-                                  onChange={(event) =>
-                                    setDoctorSearchTerm(event.target.value)
-                                  }
-                                  className="w-full rounded-lg border border-gray-300 p-2 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
-                                  placeholder={t(
-                                    "dashboard.searchDoctorPlaceholder",
-                                  )}
-                                />
-                                <label
-                                  htmlFor={`invoice-doctor-${category}`}
-                                  className="block font-semibold text-gray-700"
-                                >
-                                  {t("dashboard.doctorRequired")}
-                                </label>
-                                <select
-                                  id={`invoice-doctor-${category}`}
-                                  value={selectedDoctorIds[category]}
-                                  onChange={(event) => {
-                                    const doctorId = event.target.value;
-                                    setSelectedDoctorIds((current) => ({
-                                      ...current,
-                                      [category]: doctorId,
-                                    }));
-                                    if (doctorId) {
-                                      setDoctorSearchTerm("");
+                                <div className="relative">
+                                  <input
+                                    id={`category-search-${category}`}
+                                    type="search"
+                                    role="combobox"
+                                    aria-autocomplete="list"
+                                    aria-expanded={suggestionsAreVisible}
+                                    aria-controls={`doctor-suggestions-${category}`}
+                                    aria-activedescendant={
+                                      suggestionsAreVisible &&
+                                      filteredCategoryDoctors[
+                                        activeSuggestionIndex
+                                      ]
+                                        ? `doctor-option-${category}-${activeSuggestionIndex}`
+                                        : undefined
                                     }
-                                  }}
-                                  className="w-full rounded-lg border border-gray-300 bg-white p-2 dark:bg-gray-700 dark:text-white dark:border-gray-600"
-                                >
-                                  <option value="">
-                                    {t("dashboard.selectDoctor")}
-                                  </option>
-                                  {filteredCategoryDoctors.length > 0 ? (
-                                    filteredCategoryDoctors.map((doctor) => (
-                                      <option
-                                        key={doctor.id}
-                                        value={doctor.id}
-                                      >
-                                        {doctor.name} ({doctor.specialty}) -{" "}
-                                        {doctor.price} {t("common.currency")}
-                                      </option>
-                                    ))
-                                  ) : (
-                                    <option value="" disabled>
-                                      {t("dashboard.noMatchingDoctors")}
-                                    </option>
+                                    value={doctorSearchValue}
+                                    onChange={(event) => {
+                                      if (!doctorCategory) return;
+                                      const value = event.target.value;
+                                      setDoctorSearchTerm((current) => ({
+                                        ...current,
+                                        [doctorCategory]: value,
+                                      }));
+                                      setDoctorSuggestionsOpen((current) => ({
+                                        ...current,
+                                        [doctorCategory]:
+                                          value.trim().length > 0,
+                                      }));
+                                      setActiveDoctorSuggestionIndex(
+                                        (current) => ({
+                                          ...current,
+                                          [doctorCategory]: -1,
+                                        }),
+                                      );
+                                      if (value.trim().length > 0) {
+                                        setSelectedDoctorIds((current) => ({
+                                          ...current,
+                                          [doctorCategory]: "",
+                                        }));
+                                      }
+                                    }}
+                                    onFocus={() => {
+                                      if (
+                                        doctorCategory &&
+                                        normalizedDoctorSearch.length > 0
+                                      ) {
+                                        setDoctorSuggestionsOpen((current) => ({
+                                          ...current,
+                                          [doctorCategory]: true,
+                                        }));
+                                      }
+                                    }}
+                                    onKeyDown={(event) => {
+                                      if (!doctorCategory) return;
+                                      if (event.key === "Escape") {
+                                        setDoctorSuggestionsOpen((current) => ({
+                                          ...current,
+                                          [doctorCategory]: false,
+                                        }));
+                                        setActiveDoctorSuggestionIndex(
+                                          (current) => ({
+                                            ...current,
+                                            [doctorCategory]: -1,
+                                          }),
+                                        );
+                                        return;
+                                      }
+                                      if (
+                                        event.key === "Enter" &&
+                                        normalizedDoctorSearch.length > 0
+                                      ) {
+                                        event.preventDefault();
+                                        if (
+                                          suggestionsAreVisible &&
+                                          filteredCategoryDoctors.length > 0
+                                        ) {
+                                          const doctor =
+                                            filteredCategoryDoctors[
+                                              activeSuggestionIndex
+                                            ] ?? filteredCategoryDoctors[0];
+                                          if (doctor) {
+                                            selectCategoryDoctor(doctor);
+                                          }
+                                        }
+                                        return;
+                                      }
+                                      if (
+                                        (event.key === "ArrowDown" ||
+                                          event.key === "ArrowUp") &&
+                                        normalizedDoctorSearch.length > 0 &&
+                                        filteredCategoryDoctors.length > 0
+                                      ) {
+                                        event.preventDefault();
+                                        setDoctorSuggestionsOpen((current) => ({
+                                          ...current,
+                                          [doctorCategory]: true,
+                                        }));
+                                        setActiveDoctorSuggestionIndex(
+                                          (current) => {
+                                            const currentIndex =
+                                              current[doctorCategory];
+                                            const nextIndex =
+                                              event.key === "ArrowDown"
+                                                ? currentIndex < 0
+                                                  ? 0
+                                                  : (currentIndex + 1) %
+                                                    filteredCategoryDoctors.length
+                                                : currentIndex < 0
+                                                  ? filteredCategoryDoctors.length -
+                                                    1
+                                                  : (currentIndex -
+                                                      1 +
+                                                      filteredCategoryDoctors.length) %
+                                                    filteredCategoryDoctors.length;
+                                            return {
+                                              ...current,
+                                              [doctorCategory]: nextIndex,
+                                            };
+                                          },
+                                        );
+                                      }
+                                    }}
+                                    className="w-full rounded-lg border border-gray-300 p-2 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
+                                    placeholder={t(
+                                      "dashboard.searchDoctorPlaceholder",
+                                    )}
+                                  />
+                                  {suggestionsAreVisible && (
+                                    <div
+                                      id={`doctor-suggestions-${category}`}
+                                      className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                                    >
+                                      {filteredCategoryDoctors.length > 0 ? (
+                                        <div role="listbox">
+                                          {filteredCategoryDoctors.map(
+                                            (doctor, index) => (
+                                              <button
+                                                key={doctor.id}
+                                                id={`doctor-option-${category}-${index}`}
+                                                type="button"
+                                                role="option"
+                                                tabIndex={-1}
+                                                aria-selected={
+                                                  doctor.id === selectedDoctorId
+                                                }
+                                                onClick={() =>
+                                                  selectCategoryDoctor(doctor)
+                                                }
+                                                className={`flex w-full flex-col gap-1 px-3 py-2 text-start hover:bg-blue-50 dark:hover:bg-gray-700 ${
+                                                  index ===
+                                                  activeSuggestionIndex
+                                                    ? "bg-blue-50 dark:bg-gray-700"
+                                                    : ""
+                                                }`}
+                                              >
+                                                <span className="font-semibold text-gray-900 dark:text-white">
+                                                  {doctor.name}
+                                                </span>
+                                                <span className="text-sm text-gray-600 dark:text-gray-300">
+                                                  {doctor.specialty} ·{" "}
+                                                  {t("dashboard.room")}:{" "}
+                                                  {doctor.room || "-"} ·{" "}
+                                                  {doctor.price}{" "}
+                                                  {t("common.currency")}
+                                                </span>
+                                              </button>
+                                            ),
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <p
+                                          role="status"
+                                          className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300"
+                                        >
+                                          {t("dashboard.noMatchingDoctors")}
+                                        </p>
+                                      )}
+                                    </div>
                                   )}
-                                </select>
-                                {filteredCategoryDoctors.length === 0 && (
-                                  <p className="text-sm text-gray-500">
-                                    {t("dashboard.noMatchingDoctors")}
+                                </div>
+                                {selectedDoctor ? (
+                                  <p
+                                    role="status"
+                                    className="text-sm font-medium text-blue-700 dark:text-blue-300"
+                                  >
+                                    {t("dashboard.selectedDoctor")}:{" "}
+                                    {selectedDoctor.name} (
+                                    {selectedDoctor.price}{" "}
+                                    {t("common.currency")})
+                                  </p>
+                                ) : (
+                                  <p className="text-sm text-gray-500 dark:text-gray-400">
+                                    {t("dashboard.selectDoctor")}
                                   </p>
                                 )}
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const doctor = categoryDoctors.find(
-                                      (item) =>
-                                        item.id === selectedDoctorIds[category],
-                                    );
-                                    if (!doctor) {
+                                    const doctor = selectedDoctor;
+                                    if (!doctorCategory || !doctor) {
                                       alert(t("dashboard.doctorRequired"));
                                       return;
                                     }
@@ -1381,9 +1572,20 @@ const handleSwap = (patientToSwap: Patient) => {
                                     ]);
                                     setSelectedDoctorIds((current) => ({
                                       ...current,
-                                      [category]: "",
+                                      [doctorCategory]: "",
                                     }));
-                                    setDoctorSearchTerm("");
+                                    setDoctorSearchTerm((current) => ({
+                                      ...current,
+                                      [doctorCategory]: "",
+                                    }));
+                                    setDoctorSuggestionsOpen((current) => ({
+                                      ...current,
+                                      [doctorCategory]: false,
+                                    }));
+                                    setActiveDoctorSuggestionIndex((current) => ({
+                                      ...current,
+                                      [doctorCategory]: -1,
+                                    }));
                                     setOpenCategories((current) => ({
                                       ...current,
                                       [category]: false,

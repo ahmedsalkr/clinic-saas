@@ -139,6 +139,8 @@
   "dashboard.searchDoctor": "ابحث عن طبيب",
   "dashboard.searchDoctorPlaceholder": "ابحث عن طبيب...",
   "dashboard.noMatchingDoctors": "لا يوجد أطباء مطابقون",
+  "dashboard.selectedDoctor": "الطبيب المختار",
+  "dashboard.room": "الغرفة",
   "dashboard.itemName": "اسم الصنف",
   "dashboard.addInvoiceItem": "إضافة للفاتورة",
   "dashboard.addCustomInvoiceItem": "إضافة صنف مخصص",
