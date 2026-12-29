@@ -81,6 +81,7 @@ interface Patient {
   unitPrice?: number;
   totalPrice?: number;
   items?: InvoiceItem[];
+  invoiceItems?: InvoiceItem[];
   addedBy?: string;
   paymentMethod?: string;
 }
@@ -656,6 +657,26 @@ export default function Home() {
     }
   };
 
+  const handlePrintReceipt = (patient: Patient) => {
+    const items = patient.items?.length ? patient.items : patient.invoiceItems;
+    const price =
+      patient.price ||
+      (patient.totalPrice !== undefined
+        ? String(patient.totalPrice)
+        : items?.length
+          ? String(
+              items.reduce(
+                (total, item) =>
+                  total + calculateServiceTotal(item.quantity, item.unitPrice),
+                0,
+              ),
+            )
+          : patient.price);
+
+    setPrintData({ ...patient, items, price });
+    window.setTimeout(() => window.print(), 300);
+  };
+
   // دالة استرجاع المبلغ (إلغاء الكشف)
 const handleRefund = (patientToRefund: Patient) => {
   const refundConfirmation = t("dashboard.refundConfirm")
@@ -720,7 +741,7 @@ const handleSwap = (patientToSwap: Patient) => {
 
   const suggestions = getSuggestions();
 
-  // تصفية سجل المرضى في التبويب الثاني
+  // تصفية اليومية في التبويب الثاني
   const filteredPatients = patientsList.filter(
     (p) => p.name.includes(searchTerm) || p.phone.includes(searchTerm),
   );
@@ -920,7 +941,7 @@ const handleSwap = (patientToSwap: Patient) => {
             onClick={() => setActiveTab("list")}
             className={`flex-1 py-3 font-bold text-center transition ${activeTab === "list" ? "bg-blue-600 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}
           >
-            {t("dashboard.patientRecords")}
+            {t("dashboard.dailyLog")}
           </button>
         </div>
 
@@ -1613,11 +1634,11 @@ const handleSwap = (patientToSwap: Patient) => {
           </div>
         )}
 
-        {/* تبويب سجل المرضى */}
+        {/* تبويب اليومية */}
         {activeTab === "list" && (
           <div className="bg-white p-6 rounded-xl shadow-xl w-full max-w-4xl">
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-2xl font-bold text-gray-800">{t("dashboard.patientRecords")}</h2>
+              <h2 className="text-2xl font-bold text-gray-800">{t("dashboard.dailyLog")}</h2>
 
               {/* عرض الإيرادات للمدير فقط */}
               {userRole === "admin" && todayDate && (
@@ -1677,9 +1698,10 @@ const handleSwap = (patientToSwap: Patient) => {
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.date}</td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.time}</td>
                       <td className="p-3 border-b text-sm">
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-1">
                           <button onClick={() => handleRefund(p)} className="bg-red-100 text-red-600 px-2 py-1 rounded text-xs hover:bg-red-200">{t("dashboard.refund")}</button>
                           <button onClick={() => handleSwap(p)} className="bg-blue-100 text-blue-600 px-2 py-1 rounded text-xs hover:bg-blue-200">{t("dashboard.replace")}</button>
+                          <button onClick={() => handlePrintReceipt(p)} className="bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs hover:bg-blue-200">{t("dashboard.printReceipt")}</button>
                         </div>
                         </td>
                     </tr>
