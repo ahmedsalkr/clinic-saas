@@ -83,6 +83,22 @@ interface Patient {
   status?: "paid" | "refunded" | "swapped" | "pending";
 }
 
+interface EmployeeRevenueLine {
+  category: RevenueCategory;
+  name: string;
+  doctorName?: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+}
+
+interface EmployeeBreakdown {
+  name: string;
+  total: number;
+  categoryTotals: Record<RevenueCategory, number>;
+  items: EmployeeRevenueLine[];
+}
+
 const revenueCategoryAliases: Record<string, RevenueCategory> = {
   consultation: "consultation",
   consultations: "consultation",
@@ -141,6 +157,101 @@ function getLegacyPatientCategory(patient: Patient): RevenueCategory {
     return "supply";
   }
   return "service";
+}
+
+function buildEmployeeBreakdowns(
+  patients: Patient[],
+  unknownEmployeeLabel: string,
+): EmployeeBreakdown[] {
+  const employees = new Map<string, EmployeeBreakdown>();
+  const createEmployee = (name: string): EmployeeBreakdown => ({
+    name,
+    total: 0,
+    categoryTotals: {
+      consultation: 0,
+      emergency: 0,
+      lab: 0,
+      radiology: 0,
+      service: 0,
+      supply: 0,
+    },
+    items: [],
+  });
+
+  for (const patient of patients) {
+    const employeeName = patient.addedBy?.trim() || unknownEmployeeLabel;
+    const employee =
+      employees.get(employeeName) ?? createEmployee(employeeName);
+    employees.set(employeeName, employee);
+
+    const refunded =
+      patient.status === "refunded" || patient.service === "تم الاسترجاع";
+    const pending = patient.status === "pending";
+    const patientTotal = Number(patient.price);
+    if (
+      !refunded &&
+      !pending &&
+      Number.isFinite(patientTotal) &&
+      patientTotal > 0
+    ) {
+      employee.total += patientTotal;
+    }
+
+    const invoiceItems = Array.isArray(patient.items)
+      ? patient.items
+      : Array.isArray(patient.invoiceItems)
+        ? patient.invoiceItems
+        : [];
+    const lines = invoiceItems.length > 0 ? invoiceItems : [null];
+
+    for (const item of lines) {
+      const category = item
+        ? getRevenueCategory(item.category) ?? getLegacyPatientCategory(patient)
+        : getLegacyPatientCategory(patient);
+      const quantityValue = Number(item?.quantity ?? patient.quantity);
+      const quantity =
+        Number.isFinite(quantityValue) && quantityValue > 0
+          ? quantityValue
+          : 1;
+      const rawUnitPrice = Number(item?.unitPrice ?? patient.unitPrice);
+      const explicitTotal = Number(item?.totalPrice);
+      const fallbackTotal =
+        invoiceItems.length === 1 || invoiceItems.length === 0
+          ? Number(patient.totalPrice ?? patient.price)
+          : 0;
+      const total = refunded || pending
+        ? 0
+        : Number.isFinite(explicitTotal) && explicitTotal >= 0
+          ? explicitTotal
+          : Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0
+            ? Math.round(rawUnitPrice * quantity * 100) / 100
+            : Number.isFinite(fallbackTotal)
+              ? fallbackTotal
+              : 0;
+      const unitPrice =
+        Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0
+          ? rawUnitPrice
+          : total / quantity;
+      const name =
+        typeof item?.name === "string" && item.name.trim()
+          ? item.name.trim()
+          : patient.service;
+
+      employee.categoryTotals[category] += total;
+      employee.items.push({
+        category,
+        name,
+        doctorName: item?.doctorName ?? patient.doctorName,
+        quantity,
+        unitPrice,
+        total,
+      });
+    }
+  }
+
+  return Array.from(employees.values()).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
 }
 
 function getPatientInvoiceItems(patient: Patient) {
@@ -258,6 +369,7 @@ export default function AdminDashboard() {
   const [expenseAmount, setExpenseAmount] = useState("");
   const [expenseReason, setExpenseReason] = useState("");
   const [expensePaymentMethod, setExpensePaymentMethod] = useState("كاش");
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
 
   // حالات فلترة التاريخ
   const [startDate, setStartDate] = useState("");
@@ -323,35 +435,83 @@ export default function AdminDashboard() {
     });
   }, [excelScopeKey, expenses, role, userName]);
 
-  const handleAddExpense = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!expenseName || !expenseAmount) {
-      alert(t("admin.expenseRequired"));
-      return;
-    }
-
-    const now = new Date();
-    const newExpense: Expense = {
-      id: crypto.randomUUID(),
-      type: expenseType,
-      name: expenseName,
-      amount: Number(expenseAmount),
-      reason: expenseReason,
-      date: getLocalDateString(now),
-      time: now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-      addedBy: userName,
-      paymentMethod: expensePaymentMethod,
-    };
-
-    const updatedExpenses = [newExpense, ...expenses];
-    setExpenses(updatedExpenses);
-    saveLocalRecords("expenses", updatedExpenses);
-
+  const resetExpenseForm = () => {
+    setExpenseType("موظف");
     setExpenseName("");
     setExpenseAmount("");
     setExpenseReason("");
     setExpensePaymentMethod("كاش");
-    alert(t("admin.expenseSaved"));
+    setEditingExpenseId(null);
+  };
+
+  const handleSaveExpense = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(expenseAmount);
+    if (!expenseName.trim() || !expenseAmount.trim() || !Number.isFinite(amount)) {
+      alert(t("admin.expenseRequired"));
+      return;
+    }
+
+    let updatedExpenses: Expense[];
+    if (editingExpenseId) {
+      if (role !== "admin") return;
+      updatedExpenses = expenses.map((expense) =>
+        expense.id === editingExpenseId
+          ? {
+              ...expense,
+              type: expenseType,
+              name: expenseName.trim(),
+              amount,
+              reason: expenseReason,
+              paymentMethod: expensePaymentMethod,
+            }
+          : expense,
+      );
+    } else {
+      const now = new Date();
+      const newExpense: Expense = {
+        id: crypto.randomUUID(),
+        type: expenseType,
+        name: expenseName.trim(),
+        amount,
+        reason: expenseReason,
+        date: getLocalDateString(now),
+        time: now.toLocaleTimeString("en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        addedBy: userName,
+        paymentMethod: expensePaymentMethod,
+      };
+      updatedExpenses = [newExpense, ...expenses];
+    }
+
+    setExpenses(updatedExpenses);
+    saveLocalRecords("expenses", updatedExpenses);
+
+    const wasEditing = Boolean(editingExpenseId);
+    resetExpenseForm();
+    alert(t(wasEditing ? "admin.expenseUpdated" : "admin.expenseSaved"));
+  };
+
+  const handleEditExpense = (expense: Expense) => {
+    if (role !== "admin") return;
+    setEditingExpenseId(expense.id);
+    setExpenseType(expense.type);
+    setExpenseName(expense.name);
+    setExpenseAmount(String(expense.amount));
+    setExpenseReason(expense.reason);
+    setExpensePaymentMethod(expense.paymentMethod ?? "كاش");
+  };
+
+  const handleDeleteExpense = (expenseId: string) => {
+    if (role !== "admin" || !confirm(t("admin.deleteExpenseConfirm"))) return;
+    const updatedExpenses = expenses.filter(
+      (expense) => expense.id !== expenseId,
+    );
+    setExpenses(updatedExpenses);
+    saveLocalRecords("expenses", updatedExpenses);
+    if (editingExpenseId === expenseId) resetExpenseForm();
   };
 
     
@@ -509,6 +669,10 @@ export default function AdminDashboard() {
     service: t("dashboard.categoryServices"),
     supply: t("dashboard.categorySupplies"),
   };
+  const employeeBreakdowns = buildEmployeeBreakdowns(
+    myPatientsForRevenue,
+    t("dashboard.unknown"),
+  );
   
   // إيرادات الموظف الحالي
   const myRevenue = filteredPatients
@@ -676,6 +840,103 @@ export default function AdminDashboard() {
           </div>
         </section>
 
+        <section className="rounded-xl bg-white p-6 shadow-md dark:bg-gray-800">
+          <h2 className="mb-4 text-xl font-bold text-blue-600 dark:text-blue-400">
+            {t("admin.employeeBreakdown")}
+          </h2>
+          <div className="space-y-3">
+            {employeeBreakdowns.map((employee) => (
+              <details
+                key={employee.name}
+                className="group rounded-xl border border-gray-200 dark:border-gray-700"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl p-4 hover:bg-gray-50 dark:hover:bg-gray-700">
+                  <span className="font-bold text-gray-900 dark:text-gray-100">
+                    {employee.name}
+                  </span>
+                  <span className="font-bold text-green-700 dark:text-green-400">
+                    {t("admin.totalRevenue")}: {employee.total}{" "}
+                    {t("common.currency")}
+                  </span>
+                </summary>
+                <div className="space-y-4 border-t border-gray-200 p-4 dark:border-gray-700">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {categoryIds.map((category) => (
+                      <div
+                        key={category}
+                        className="flex items-center justify-between rounded-lg bg-gray-50 p-3 dark:bg-gray-900"
+                      >
+                        <span className="text-sm text-gray-700 dark:text-gray-300">
+                          {revenueCategoryLabels[category]}
+                        </span>
+                        <span className="font-semibold text-gray-900 dark:text-gray-100">
+                          {employee.categoryTotals[category]}{" "}
+                          {t("common.currency")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[680px] text-start">
+                      <thead>
+                        <tr className="bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-white">
+                          <th className="p-3">{t("admin.category")}</th>
+                          <th className="p-3">{t("admin.doctorService")}</th>
+                          <th className="p-3">{t("dashboard.quantity")}</th>
+                          <th className="p-3">{t("dashboard.unitPrice")}</th>
+                          <th className="p-3">{t("dashboard.totalPrice")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {employee.items.map((item, index) => (
+                          <tr
+                            key={`${employee.name}-${item.category}-${item.name}-${index}`}
+                            className="border-t border-gray-200 dark:border-gray-700"
+                          >
+                            <td className="p-3 text-sm">
+                              {revenueCategoryLabels[item.category]}
+                            </td>
+                            <td className="p-3">
+                              <div>{item.name}</div>
+                              {item.doctorName && (
+                                <div className="text-xs text-gray-500 dark:text-gray-400">
+                                  {item.doctorName}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-3">{item.quantity}</td>
+                            <td className="p-3">
+                              {item.unitPrice} {t("common.currency")}
+                            </td>
+                            <td className="p-3 font-semibold">
+                              {item.total} {t("common.currency")}
+                            </td>
+                          </tr>
+                        ))}
+                        {employee.items.length === 0 && (
+                          <tr>
+                            <td
+                              colSpan={5}
+                              className="p-4 text-center text-gray-500"
+                            >
+                              {t("admin.noRevenue")}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
+            ))}
+            {employeeBreakdowns.length === 0 && (
+              <p className="p-4 text-center text-gray-500">
+                {t("admin.noEmployeeBreakdown")}
+              </p>
+            )}
+          </div>
+        </section>
+
         {/* إيرادات المركز حسب الفئة */}
         <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md mb-6">
           <h2 className="text-xl font-bold mb-4 text-blue-600 dark:text-blue-400">
@@ -822,8 +1083,10 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* نموذج إضافة مصروف */}
           <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md">
-            <h2 className="text-xl font-bold mb-4 text-red-600 dark:text-red-400">{t("admin.newExpense")}</h2>
-            <form onSubmit={handleAddExpense} className="space-y-4">
+            <h2 className="text-xl font-bold mb-4 text-red-600 dark:text-red-400">
+              {t(editingExpenseId ? "admin.editExpense" : "admin.newExpense")}
+            </h2>
+            <form onSubmit={handleSaveExpense} className="space-y-4">
               <div>
                 <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">{t("admin.type")}</label>
                 <select value={expenseType} onChange={(e) => setExpenseType(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2">
@@ -856,7 +1119,18 @@ export default function AdminDashboard() {
                 <label className="block text-gray-700 dark:text-gray-300 font-semibold mb-1">{t("admin.reason")}</label>
                 <input type="text" value={expenseReason} onChange={(e) => setExpenseReason(e.target.value)} className="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg p-2" placeholder={t("admin.optional")} />
               </div>
-              <button type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 rounded-lg">{t("admin.addExpense")}</button>
+              <button type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 rounded-lg">
+                {t(editingExpenseId ? "admin.updateExpense" : "admin.addExpense")}
+              </button>
+              {editingExpenseId && (
+                <button
+                  type="button"
+                  onClick={resetExpenseForm}
+                  className="w-full rounded-lg border px-3 py-2 font-semibold dark:border-gray-600 dark:text-gray-200"
+                >
+                  {t("common.cancel")}
+                </button>
+              )}
             </form>
           </div>
 
@@ -873,6 +1147,7 @@ export default function AdminDashboard() {
                     <th className="p-2 border-b dark:border-gray-600">{t("admin.personOrDescription")}</th>
                     <th className="p-2 border-b dark:border-gray-600">{t("admin.amount")}</th>
                     {role === "admin" && <th className="p-2 border-b dark:border-gray-600">{t("admin.addedBy")}</th>}
+                    {role === "admin" && <th className="p-2 border-b dark:border-gray-600">{t("dashboard.actions")}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -884,11 +1159,29 @@ export default function AdminDashboard() {
                       {role === "admin" && (
                         <td className="p-2 border-b dark:border-gray-600 text-xs text-gray-500 dark:text-gray-400">{exp.addedBy}</td>
                       )}
+                      {role === "admin" && (
+                        <td className="p-2 border-b dark:border-gray-600 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleEditExpense(exp)}
+                            className="me-2 text-blue-700 hover:underline dark:text-blue-300"
+                          >
+                            {t("admin.editExpenseAction")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteExpense(exp.id)}
+                            className="text-red-700 hover:underline dark:text-red-300"
+                          >
+                            {t("admin.deleteExpenseAction")}
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                   {visibleExpenses.length === 0 && (
                     <tr>
-                      <td colSpan={role === "admin" ? 4 : 3} className="text-center p-4 text-gray-500 dark:text-gray-400">{t("admin.noExpenses")}</td>
+                      <td colSpan={role === "admin" ? 5 : 3} className="text-center p-4 text-gray-500 dark:text-gray-400">{t("admin.noExpenses")}</td>
                     </tr>
                   )}
                 </tbody>

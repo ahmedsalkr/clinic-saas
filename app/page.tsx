@@ -311,6 +311,7 @@ export default function Home() {
   const [patientsList, setPatientsList] = useState<Patient[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [doctorFilterId, setDoctorFilterId] = useState("");
+  const [employeeFilterName, setEmployeeFilterName] = useState("");
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
   const [serviceCatalogError, setServiceCatalogError] = useState("");
@@ -810,7 +811,21 @@ const handleSwap = (patientToSwap: Patient) => {
 
   // تصفية اليومية في التبويب الثاني
   const selectedDoctor = doctors.find((doctor) => doctor.id === doctorFilterId);
-  const filteredPatients = patientsList.filter((patient) => {
+  const employeeNames = Array.from(
+    new Set(
+      patientsList
+        .map((patient) => patient.addedBy?.trim())
+        .filter((name): name is string => Boolean(name)),
+    ),
+  ).sort((a, b) => a.localeCompare(b, language));
+  const visibleDailyLogPatients = patientsList.filter((patient) => {
+    if (userRole === "employee") return patient.addedBy === displayName;
+    if (userRole === "admin" && employeeFilterName) {
+      return patient.addedBy === employeeFilterName;
+    }
+    return true;
+  });
+  const filteredPatients = visibleDailyLogPatients.filter((patient) => {
     const matchesSearch =
       patient.name.includes(searchTerm) || patient.phone.includes(searchTerm);
     if (!matchesSearch || !selectedDoctor) return matchesSearch;
@@ -820,7 +835,7 @@ const handleSwap = (patientToSwap: Patient) => {
     );
   });
 
-  const todayRevenue = patientsList
+  const todayRevenue = visibleDailyLogPatients
     .filter((p) => p.date === todayDate)
     .reduce((sum, p) => sum + Number(p.price), 0);
   const totalAmount = calculateServiceTotal(
@@ -1729,6 +1744,32 @@ const handleSwap = (patientToSwap: Patient) => {
                   <div className="bg-green-100 text-green-800 px-4 py-2 rounded-lg font-bold">
                     {t("dashboard.todayRevenue")} {todayRevenue} {t("common.currency")}
                   </div>
+                )}
+            </div>
+
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-gray-600 dark:text-gray-300">
+                  {t("dashboard.recordsFor")}:{" "}
+                  {userRole === "admin"
+                    ? employeeFilterName || t("dashboard.allEmployees")
+                    : displayName}
+                </p>
+                {userRole === "admin" && (
+                  <select
+                    aria-label={t("dashboard.filterByEmployee")}
+                    value={employeeFilterName}
+                    onChange={(event) =>
+                      setEmployeeFilterName(event.target.value)
+                    }
+                    className="rounded-lg border border-gray-300 bg-white p-2 dark:bg-gray-700 dark:text-white dark:border-gray-600"
+                  >
+                    <option value="">{t("dashboard.allEmployees")}</option>
+                    {employeeNames.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
                 )}
             </div>
 
