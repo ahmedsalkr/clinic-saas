@@ -60,6 +60,7 @@ interface Patient {
   quantity?: number;
   unitPrice?: number;
   items?: RevenueInvoiceItem[];
+  invoiceItems?: RevenueInvoiceItem[];
   queueNumber: number | string;
   date: string;
   time: string;
@@ -69,6 +70,7 @@ interface Patient {
   room?: string;
   category?: string;
   paymentMethod?: string;
+  status?: "paid" | "refunded" | "swapped" | "pending";
 }
 
 const revenueCategoryAliases: Record<string, RevenueCategory> = {
@@ -312,13 +314,18 @@ export default function AdminDashboard() {
     const patientTotal = Number(patient.price);
     if (
       patient.service === "تم الاسترجاع" ||
+      patient.status === "refunded" ||
       !Number.isFinite(patientTotal) ||
       patientTotal <= 0
     ) {
       return;
     }
 
-    const invoiceItems = Array.isArray(patient.items) ? patient.items : [];
+    const invoiceItems = Array.isArray(patient.items)
+      ? patient.items
+      : Array.isArray(patient.invoiceItems)
+        ? patient.invoiceItems
+        : [];
     if (invoiceItems.length > 0) {
       invoiceItems.forEach((item) => {
         const explicitCategory = getRevenueCategory(item.category);

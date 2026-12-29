@@ -393,6 +393,16 @@ export default function DoctorsPage() {
                       <td className="p-3">
                         <button
                           type="button"
+                          disabled={isNavigating}
+                          onClick={() =>
+                            navigate(`/doctors/${encodeURIComponent(doc.id)}`)
+                          }
+                          className="me-3 text-green-700 hover:underline disabled:opacity-50"
+                        >
+                          {t("doctors.viewProfile")}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => editDoctor(doc)}
                           className="me-3 text-blue-600 hover:underline"
                         >

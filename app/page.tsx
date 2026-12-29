@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -82,6 +83,7 @@ interface Patient {
   totalPrice?: number;
   items?: InvoiceItem[];
   invoiceItems?: InvoiceItem[];
+  status?: "paid" | "refunded" | "swapped" | "pending";
   addedBy?: string;
   paymentMethod?: string;
 }
@@ -134,6 +136,44 @@ function translatePaymentMethod(
 
 function calculateServiceTotal(quantity: number, unitPrice: number) {
   return Math.round(quantity * unitPrice * 100) / 100;
+}
+
+function getPatientInvoiceItems(patient: Patient) {
+  return patient.items ?? patient.invoiceItems ?? [];
+}
+
+function getPatientDoctorNames(patient: Patient) {
+  const itemDoctorNames = getPatientInvoiceItems(patient)
+    .map((item) => item.doctorName?.trim())
+    .filter((name): name is string => Boolean(name));
+  const recordDoctorNames = (patient.doctorName ?? "")
+    .split(/[،,]/)
+    .map((name) => name.trim())
+    .filter((name) => name && name !== "تم الاستبدال");
+
+  return Array.from(new Set([...itemDoctorNames, ...recordDoctorNames]));
+}
+
+function getPatientItemsForDoctor(patient: Patient, doctorName: string) {
+  const items = getPatientInvoiceItems(patient);
+  const normalizedDoctorName = doctorName.trim();
+  const matchingItems = items.filter(
+    (item) => item.doctorName?.trim() === normalizedDoctorName,
+  );
+  const recordMatchesDoctor = getPatientDoctorNames(patient).includes(
+    normalizedDoctorName,
+  );
+
+  if (matchingItems.length > 0) {
+    return [
+      ...matchingItems,
+      ...(recordMatchesDoctor
+        ? items.filter((item) => !item.doctorName?.trim())
+        : []),
+    ];
+  }
+
+  return recordMatchesDoctor ? items : [];
 }
 
 const consultationMasterIds = new Set(
@@ -269,6 +309,7 @@ export default function Home() {
   const [printData, setPrintData] = useState<Patient | null>(null);
   const [patientsList, setPatientsList] = useState<Patient[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [doctorFilterId, setDoctorFilterId] = useState("");
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
   const [serviceCatalogError, setServiceCatalogError] = useState("");
@@ -432,6 +473,9 @@ export default function Home() {
     price: number,
     service?: ClinicService,
   ) => {
+    const referringDoctor = doctors.find(
+      (doctor) => doctor.id === referringDoctorIds[category],
+    );
     setInvoiceItems((items) => [
       ...items,
       {
@@ -444,6 +488,8 @@ export default function Home() {
         unitPrice: service?.default_price ?? price,
         quantity: 1,
         isCustom: service ? !service.master_id : true,
+        doctorName: referringDoctor?.name,
+        room: referringDoctor?.room || undefined,
       },
     ]);
     setOpenCategories((current) => ({ ...current, [category]: false }));
@@ -554,8 +600,13 @@ export default function Home() {
         new Set(invoiceItems.map((item) => item.category)),
       );
       const queueNumber = getQueueNumber(categories[0] ?? "invoice");
-      const referringDoctors = Object.values(referringDoctorIds)
-        .map((id) => doctors.find((doctor) => doctor.id === id))
+      const referringDoctors = Object.entries(referringDoctorIds)
+        .filter(
+          ([category, id]) =>
+            Boolean(id) &&
+            invoiceItems.some((item) => item.category === category),
+        )
+        .map(([, id]) => doctors.find((doctor) => doctor.id === id))
         .filter((doctor): doctor is Doctor => Boolean(doctor));
       const doctorNames = Array.from(
         new Set(
@@ -579,6 +630,7 @@ export default function Home() {
           hour: "2-digit",
           minute: "2-digit",
         }),
+        status: "paid",
         doctorName: doctorNames.join("، ") || undefined,
         procedureDetails: procedureDetails.trim(),
         room:
@@ -684,9 +736,15 @@ const handleRefund = (patientToRefund: Patient) => {
     .replace("{name}", patientToRefund.name);
   if (confirm(refundConfirmation)) {
     // تحديث حالة المريض إلى "مسترجع"
-    const updatedPatients = patientsList.map((p) =>
+    const updatedPatients = patientsList.map((p): Patient =>
       p.id === patientToRefund.id
-        ? { ...p, service: "تم الاسترجاع", price: "0", addedBy: p.addedBy }
+        ? {
+            ...p,
+            service: "تم الاسترجاع",
+            price: "0",
+            status: "refunded",
+            addedBy: p.addedBy,
+          }
         : p
     );
 
@@ -703,9 +761,17 @@ const handleSwap = (patientToSwap: Patient) => {
   if (newService && newService !== patientToSwap.service) {
     const newPrice = prompt(t("dashboard.newPricePrompt"), "150");
     if (newPrice) {
-      const updatedPatients = patientsList.map((p) =>
+      const updatedPatients = patientsList.map((p): Patient =>
         p.id === patientToSwap.id
-          ? { ...p, service: newService, price: newPrice, doctorName: "تم الاستبدال", room: "", addedBy: p.addedBy }
+          ? {
+              ...p,
+              service: newService,
+              price: newPrice,
+              status: "swapped",
+              doctorName: "تم الاستبدال",
+              room: "",
+              addedBy: p.addedBy,
+            }
           : p
       );
 
@@ -742,9 +808,16 @@ const handleSwap = (patientToSwap: Patient) => {
   const suggestions = getSuggestions();
 
   // تصفية اليومية في التبويب الثاني
-  const filteredPatients = patientsList.filter(
-    (p) => p.name.includes(searchTerm) || p.phone.includes(searchTerm),
-  );
+  const selectedDoctor = doctors.find((doctor) => doctor.id === doctorFilterId);
+  const filteredPatients = patientsList.filter((patient) => {
+    const matchesSearch =
+      patient.name.includes(searchTerm) || patient.phone.includes(searchTerm);
+    if (!matchesSearch || !selectedDoctor) return matchesSearch;
+    return (
+      getPatientDoctorNames(patient).includes(selectedDoctor.name) ||
+      getPatientItemsForDoctor(patient, selectedDoctor.name).length > 0
+    );
+  });
 
   const todayRevenue = patientsList
     .filter((p) => p.date === todayDate)
@@ -1356,6 +1429,11 @@ const handleSwap = (patientToSwap: Patient) => {
                                           <button
                                             type="button"
                                             onClick={() => {
+                                              const referringDoctor = doctors.find(
+                                                (doctor) =>
+                                                  doctor.id ===
+                                                  referringDoctorIds[catalogType],
+                                              );
                                               setInvoiceItems((items) => [
                                                 ...items,
                                                 {
@@ -1369,6 +1447,11 @@ const handleSwap = (patientToSwap: Patient) => {
                                                   quantity: 1,
                                                   isCustom:
                                                     !service.master_id,
+                                                  doctorName:
+                                                    referringDoctor?.name,
+                                                  room:
+                                                    referringDoctor?.room ||
+                                                    undefined,
                                                 },
                                               ]);
                                               setOpenCategories((current) => ({
@@ -1648,13 +1731,28 @@ const handleSwap = (patientToSwap: Patient) => {
                 )}
             </div>
 
-            <input
-              type="text"
-              placeholder={t("dashboard.searchPatients")}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg p-3 mb-4 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
-            />
+            <div className="mb-4 grid gap-3 sm:grid-cols-2">
+              <input
+                type="text"
+                placeholder={t("dashboard.searchPatients")}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 p-3 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
+              />
+              <select
+                aria-label={t("dashboard.filterByDoctor")}
+                value={doctorFilterId}
+                onChange={(event) => setDoctorFilterId(event.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-white p-3 dark:bg-gray-700 dark:text-white dark:border-gray-600"
+              >
+                <option value="">{t("dashboard.allDoctors")}</option>
+                {doctors.map((doctor) => (
+                  <option key={doctor.id} value={doctor.id}>
+                    {doctor.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-start border-collapse">
@@ -1670,17 +1768,54 @@ const handleSwap = (patientToSwap: Patient) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredPatients.map((p, idx) => (
+                  {filteredPatients.map((p, idx) => {
+                    const rowItems = selectedDoctor
+                      ? getPatientItemsForDoctor(p, selectedDoctor.name)
+                      : getPatientInvoiceItems(p);
+                    const doctorNames = getPatientDoctorNames(p);
+                    const rowPrice =
+                      selectedDoctor && rowItems.length > 0
+                        ? rowItems.reduce(
+                            (sum, item) =>
+                              sum + item.unitPrice * item.quantity,
+                            0,
+                          )
+                        : p.price;
+                    return (
                     <tr key={idx} className="hover:bg-gray-50">
                       <td className="p-3 border-b font-bold text-blue-600">
                         #{formatQueueNumber(p.queueNumber)}
                       </td>
                       <td className="p-3 border-b">{p.name}</td>
                       <td className="p-3 border-b">
-                        <div>{translateServiceLabel(p.service, language, t)}</div>
-                        {p.doctorName && (
+                        <div>
+                          {rowItems.length > 0
+                            ? rowItems.map((item) => item.name).join("، ")
+                            : translateServiceLabel(p.service, language, t)}
+                        </div>
+                        {doctorNames.length > 0 && (
                           <div className="text-xs text-gray-500">
-                            {t("dashboard.doctorLabel")} {p.doctorName}
+                            {t("dashboard.doctorLabel")}{" "}
+                            {doctorNames.map((name, doctorIndex) => {
+                              const doctor = doctors.find(
+                                (item) => item.name === name,
+                              );
+                              return (
+                                <Fragment key={`${name}-${doctorIndex}`}>
+                                  {doctorIndex > 0 ? "، " : ""}
+                                  {doctor ? (
+                                    <Link
+                                      href={`/doctors/${encodeURIComponent(doctor.id)}`}
+                                      className="text-blue-700 underline hover:text-blue-900"
+                                    >
+                                      {name}
+                                    </Link>
+                                  ) : (
+                                    name
+                                  )}
+                                </Fragment>
+                              );
+                            })}
                           </div>
                         )}
                         {p.procedureDetails && (
@@ -1694,7 +1829,7 @@ const handleSwap = (patientToSwap: Patient) => {
                           </div>
                         )}
                       </td>
-                      <td className="p-3 border-b">{p.price} {t("common.currency")}</td>
+                      <td className="p-3 border-b">{rowPrice} {t("common.currency")}</td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.date}</td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.time}</td>
                       <td className="p-3 border-b text-sm">
@@ -1705,7 +1840,8 @@ const handleSwap = (patientToSwap: Patient) => {
                         </div>
                         </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {filteredPatients.length === 0 && (
                     <tr>
                       <td colSpan={7} className="text-center p-6 text-gray-500">
