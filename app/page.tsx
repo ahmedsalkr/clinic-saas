@@ -287,6 +287,7 @@ export default function Home() {
     service: "",
     supply: "",
   });
+  const [doctorSearchTerm, setDoctorSearchTerm] = useState("");
   const [selectedDoctorIds, setSelectedDoctorIds] = useState<
     Record<"consultation" | "emergency", string>
   >({ consultation: "", emergency: "" });
@@ -676,6 +677,7 @@ export default function Home() {
         service: "",
         supply: "",
       });
+      setDoctorSearchTerm("");
       setSelectedDoctorIds({ consultation: "", emergency: "" });
       setReferringDoctorIds({
         lab: "",
@@ -1206,11 +1208,19 @@ const handleSwap = (patientToSwap: Patient) => {
                         : category === "consultation"
                           ? doctors
                           : [];
+                    const normalizedDoctorSearch =
+                      doctorSearchTerm.trim().toLocaleLowerCase();
                     const filteredCategoryDoctors = categoryDoctors.filter(
                       (doctor) =>
-                        `${doctor.name} ${doctor.specialty}`
-                          .toLocaleLowerCase()
-                          .includes(search.toLocaleLowerCase()),
+                        [
+                          doctor.name,
+                          doctor.specialty,
+                          doctor.room ?? "",
+                        ].some((value) =>
+                          value
+                            .toLocaleLowerCase()
+                            .includes(normalizedDoctorSearch),
+                        ),
                     );
 
                     return (
@@ -1281,20 +1291,19 @@ const handleSwap = (patientToSwap: Patient) => {
                                   htmlFor={`category-search-${category}`}
                                   className="block font-semibold text-gray-700"
                                 >
-                                  {t("dashboard.searchCatalog")}
+                                  {t("dashboard.searchDoctor")}
                                 </label>
                                 <input
                                   id={`category-search-${category}`}
                                   type="search"
-                                  value={search}
+                                  value={doctorSearchTerm}
                                   onChange={(event) =>
-                                    setCatalogSearch((current) => ({
-                                      ...current,
-                                      [category]: event.target.value,
-                                    }))
+                                    setDoctorSearchTerm(event.target.value)
                                   }
                                   className="w-full rounded-lg border border-gray-300 p-2 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
-                                  placeholder={t("dashboard.searchCatalog")}
+                                  placeholder={t(
+                                    "dashboard.searchDoctorPlaceholder",
+                                  )}
                                 />
                                 <label
                                   htmlFor={`invoice-doctor-${category}`}
@@ -1305,24 +1314,42 @@ const handleSwap = (patientToSwap: Patient) => {
                                 <select
                                   id={`invoice-doctor-${category}`}
                                   value={selectedDoctorIds[category]}
-                                  onChange={(event) =>
+                                  onChange={(event) => {
+                                    const doctorId = event.target.value;
                                     setSelectedDoctorIds((current) => ({
                                       ...current,
-                                      [category]: event.target.value,
-                                    }))
-                                  }
+                                      [category]: doctorId,
+                                    }));
+                                    if (doctorId) {
+                                      setDoctorSearchTerm("");
+                                    }
+                                  }}
                                   className="w-full rounded-lg border border-gray-300 bg-white p-2 dark:bg-gray-700 dark:text-white dark:border-gray-600"
                                 >
                                   <option value="">
                                     {t("dashboard.selectDoctor")}
                                   </option>
-                                  {filteredCategoryDoctors.map((doctor) => (
-                                    <option key={doctor.id} value={doctor.id}>
-                                      {doctor.name} ({doctor.specialty}) -{" "}
-                                      {doctor.price} {t("common.currency")}
+                                  {filteredCategoryDoctors.length > 0 ? (
+                                    filteredCategoryDoctors.map((doctor) => (
+                                      <option
+                                        key={doctor.id}
+                                        value={doctor.id}
+                                      >
+                                        {doctor.name} ({doctor.specialty}) -{" "}
+                                        {doctor.price} {t("common.currency")}
+                                      </option>
+                                    ))
+                                  ) : (
+                                    <option value="" disabled>
+                                      {t("dashboard.noMatchingDoctors")}
                                     </option>
-                                  ))}
+                                  )}
                                 </select>
+                                {filteredCategoryDoctors.length === 0 && (
+                                  <p className="text-sm text-gray-500">
+                                    {t("dashboard.noMatchingDoctors")}
+                                  </p>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1356,6 +1383,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                       ...current,
                                       [category]: "",
                                     }));
+                                    setDoctorSearchTerm("");
                                     setOpenCategories((current) => ({
                                       ...current,
                                       [category]: false,
