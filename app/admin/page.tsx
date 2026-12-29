@@ -31,6 +31,16 @@ interface Expense {
   paymentMethod?: string;
 }
 
+interface Doctor {
+  id: string;
+  name: string;
+  specialty: string;
+  phone: string;
+  price: number;
+  room: string;
+  is_emergency?: boolean;
+}
+
 type RevenueCategory =
   | "consultation"
   | "emergency"
@@ -133,6 +143,101 @@ function getLegacyPatientCategory(patient: Patient): RevenueCategory {
   return "service";
 }
 
+function getPatientInvoiceItems(patient: Patient) {
+  if (Array.isArray(patient.items)) return patient.items;
+  if (Array.isArray(patient.invoiceItems)) return patient.invoiceItems;
+  return [];
+}
+
+function patientRecordMatchesDoctor(patient: Patient, doctorName: string) {
+  return (patient.doctorName ?? "")
+    .split(/[،,]/)
+    .some((name) => name.trim() === doctorName.trim());
+}
+
+function calculateDoctorPerformance(
+  doctor: Doctor,
+  patients: Patient[],
+) {
+  let consultations = 0;
+  let additionalServices = 0;
+  let revenue = 0;
+
+  for (const patient of patients) {
+    const items = getPatientInvoiceItems(patient);
+    const recordMatchesDoctor = patientRecordMatchesDoctor(
+      patient,
+      doctor.name,
+    );
+    const matchingItems = items.filter(
+      (item) => item.doctorName?.trim() === doctor.name.trim(),
+    );
+    if (!recordMatchesDoctor && matchingItems.length === 0) continue;
+
+    const attributedItems =
+      matchingItems.length > 0
+        ? [
+            ...matchingItems,
+            ...(recordMatchesDoctor
+              ? items.filter((item) => !item.doctorName?.trim())
+              : []),
+          ]
+        : items;
+
+    if (attributedItems.length === 0) {
+      const category = getLegacyPatientCategory(patient);
+      if (category === "consultation" || category === "emergency") {
+        consultations += 1;
+      } else {
+        additionalServices += 1;
+      }
+      if (
+        patient.status !== "refunded" &&
+        patient.status !== "pending" &&
+        patient.service !== "تم الاسترجاع"
+      ) {
+        const amount = Number(patient.totalPrice ?? patient.price);
+        if (Number.isFinite(amount) && amount > 0) revenue += amount;
+      }
+      continue;
+    }
+
+    for (const item of attributedItems) {
+      const category =
+        getRevenueCategory(item.category) ?? getLegacyPatientCategory(patient);
+      const quantityValue = Number(item.quantity);
+      const quantity =
+        Number.isFinite(quantityValue) && quantityValue > 0
+          ? quantityValue
+          : 1;
+      if (category === "consultation" || category === "emergency") {
+        consultations += quantity;
+      } else {
+        additionalServices += quantity;
+      }
+
+      if (
+        patient.status === "refunded" ||
+        patient.status === "pending" ||
+        patient.service === "تم الاسترجاع"
+      ) {
+        continue;
+      }
+      const explicitTotal = Number(item.totalPrice);
+      const unitPrice = Number(item.unitPrice);
+      const itemRevenue =
+        Number.isFinite(explicitTotal) && explicitTotal > 0
+          ? explicitTotal
+          : Number.isFinite(unitPrice) && unitPrice >= 0
+            ? unitPrice * quantity
+            : 0;
+      revenue += itemRevenue;
+    }
+  }
+
+  return { doctor, consultations, additionalServices, revenue };
+}
+
 export default function AdminDashboard() {
   const t = useTranslations();
   const { language } = useLanguage();
@@ -144,7 +249,7 @@ export default function AdminDashboard() {
   const [profileError, setProfileError] = useState("");
   const [userName, setUserName] = useState("");
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  
+  const [doctorsList, setDoctorsList] = useState<Doctor[]>([]);
   const [patientsList, setPatientsList] = useState<Patient[]>([]);
 
   // حالات إدخال المصروفات
@@ -163,6 +268,7 @@ export default function AdminDashboard() {
     const refreshLocalData = () => {
       setPatientsList(readLocalRecords<Patient>("patients"));
       setExpenses(readLocalRecords<Expense>("expenses"));
+      setDoctorsList(readLocalRecords<Doctor>("doctors"));
     };
 
     window.addEventListener("clinic-data-updated", refreshLocalData);
@@ -266,6 +372,15 @@ export default function AdminDashboard() {
   const myPatientsForRevenue = role === "admin" 
     ? filteredPatients 
     : filteredPatients.filter((p) => p.addedBy === userName);
+  const doctorPerformance = doctorsList
+    .map((doctor) =>
+      calculateDoctorPerformance(doctor, myPatientsForRevenue),
+    )
+    .filter(
+      (performance) =>
+        role === "admin" ||
+        performance.consultations + performance.additionalServices > 0,
+    );
 
   const categoryIds: RevenueCategory[] = [
     "consultation",
@@ -503,6 +618,63 @@ export default function AdminDashboard() {
             <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border p-2 rounded-lg dark:bg-gray-700 dark:text-white dark:border-gray-600" />
           </div>
         </div>
+
+        <section className="rounded-xl bg-white p-6 shadow-md dark:bg-gray-800">
+          <h2 className="mb-4 text-xl font-bold text-blue-600 dark:text-blue-400">
+            {t("admin.doctorPerformance")}
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-start">
+              <thead>
+                <tr className="bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-white">
+                  <th className="p-3">{t("admin.doctorName")}</th>
+                  <th className="p-3">{t("admin.consultationsCount")}</th>
+                  <th className="p-3">{t("admin.additionalServicesCount")}</th>
+                  <th className="p-3">{t("admin.doctorRevenue")}</th>
+                  <th className="p-3">{t("doctors.actionsColumn")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {doctorPerformance.map((performance) => (
+                  <tr
+                    key={performance.doctor.id}
+                    className="border-t border-gray-200 dark:border-gray-700"
+                  >
+                    <td className="p-3 font-semibold text-gray-900 dark:text-gray-100">
+                      {performance.doctor.name}
+                    </td>
+                    <td className="p-3">{performance.consultations}</td>
+                    <td className="p-3">{performance.additionalServices}</td>
+                    <td className="p-3 font-bold text-green-700 dark:text-green-400">
+                      {performance.revenue} {t("common.currency")}
+                    </td>
+                    <td className="p-3">
+                      <button
+                        type="button"
+                        disabled={isNavigating}
+                        onClick={() =>
+                          navigate(
+                            `/doctors/${encodeURIComponent(performance.doctor.id)}`,
+                          )
+                        }
+                        className="rounded-lg bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-200 disabled:opacity-50 dark:bg-blue-950/40 dark:text-blue-200"
+                      >
+                        {t("doctors.viewProfile")}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {doctorPerformance.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="p-6 text-center text-gray-500">
+                      {t("admin.noDoctorProfiles")}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
         {/* إيرادات المركز حسب الفئة */}
         <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md mb-6">

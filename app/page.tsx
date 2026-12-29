@@ -62,6 +62,7 @@ interface InvoiceItem {
   isCustom: boolean;
   doctorName?: string;
   room?: string;
+  totalPrice?: number;
 }
 
 interface Patient {
@@ -1772,12 +1773,53 @@ const handleSwap = (patientToSwap: Patient) => {
                     const rowItems = selectedDoctor
                       ? getPatientItemsForDoctor(p, selectedDoctor.name)
                       : getPatientInvoiceItems(p);
+                    const serviceLineItems =
+                      rowItems.length > 0
+                        ? rowItems.map((item) => {
+                            const quantity =
+                              Number.isFinite(Number(item.quantity)) &&
+                              Number(item.quantity) > 0
+                                ? Number(item.quantity)
+                                : 1;
+                            const totalPrice =
+                              item.totalPrice ??
+                              (Number.isFinite(Number(item.unitPrice))
+                                ? Number(item.unitPrice) * quantity
+                                : undefined);
+                            return {
+                              ...item,
+                              quantity,
+                              unitPrice:
+                                item.unitPrice ??
+                                (totalPrice !== undefined
+                                  ? totalPrice / quantity
+                                  : undefined),
+                              totalPrice,
+                            };
+                          })
+                        : [
+                            {
+                              id: `legacy-${p.id}`,
+                              name: p.service,
+                              quantity:
+                                Number.isFinite(Number(p.quantity)) &&
+                                Number(p.quantity) > 0
+                                  ? Number(p.quantity)
+                                  : 1,
+                              unitPrice:
+                                p.unitPrice ??
+                                Number(p.totalPrice ?? p.price) /
+                                  (Number(p.quantity) > 0
+                                    ? Number(p.quantity)
+                                    : 1),
+                              totalPrice: Number(p.totalPrice ?? p.price),
+                            },
+                          ];
                     const doctorNames = getPatientDoctorNames(p);
                     const rowPrice =
                       selectedDoctor && rowItems.length > 0
-                        ? rowItems.reduce(
-                            (sum, item) =>
-                              sum + item.unitPrice * item.quantity,
+                        ? serviceLineItems.reduce(
+                            (sum, item) => sum + (item.totalPrice ?? 0),
                             0,
                           )
                         : p.price;
@@ -1788,10 +1830,25 @@ const handleSwap = (patientToSwap: Patient) => {
                       </td>
                       <td className="p-3 border-b">{p.name}</td>
                       <td className="p-3 border-b">
-                        <div>
-                          {rowItems.length > 0
-                            ? rowItems.map((item) => item.name).join("، ")
-                            : translateServiceLabel(p.service, language, t)}
+                        <div className="space-y-1">
+                          {serviceLineItems.map((item, itemIndex) => (
+                            <div key={`${item.id}-${itemIndex}`}>
+                              <div>
+                                {rowItems.length === 0
+                                  ? translateServiceLabel(
+                                      item.name,
+                                      language,
+                                      t,
+                                    )
+                                  : item.name}
+                              </div>
+                              <div className="text-xs text-gray-500">
+                                {t("dashboard.quantity")}: {item.quantity} ×{" "}
+                                {item.unitPrice ?? "—"} {t("common.currency")} ={" "}
+                                {item.totalPrice ?? "—"} {t("common.currency")}
+                              </div>
+                            </div>
+                          ))}
                         </div>
                         {doctorNames.length > 0 && (
                           <div className="text-xs text-gray-500">
@@ -1821,11 +1878,6 @@ const handleSwap = (patientToSwap: Patient) => {
                         {p.procedureDetails && (
                           <div className="text-xs text-gray-500">
                             {t("dashboard.detailsLabel")} {p.procedureDetails}
-                          </div>
-                        )}
-                        {p.quantity && p.quantity > 1 && (
-                          <div className="text-xs text-gray-500">
-                            {t("dashboard.quantity")}: {p.quantity}
                           </div>
                         )}
                       </td>

@@ -155,10 +155,10 @@ function itemTotal(item: InvoiceItem) {
       ? Number(item.quantity)
       : 1;
   if (item.totalPrice !== undefined && Number.isFinite(Number(item.totalPrice))) {
-    return Number(item.totalPrice);
+    return Math.round(Number(item.totalPrice) * 100) / 100;
   }
   if (item.unitPrice !== undefined && Number.isFinite(Number(item.unitPrice))) {
-    return Number(item.unitPrice) * quantity;
+    return Math.round(Number(item.unitPrice) * quantity * 100) / 100;
   }
   return null;
 }
@@ -203,24 +203,51 @@ function buildDoctorActivity(
             category: patient.category,
             quantity: patient.quantity,
             unitPrice: patient.unitPrice,
-            totalPrice:
-              patient.totalPrice === undefined
-                ? undefined
-                : Number(patient.totalPrice),
+            totalPrice: Number(patient.totalPrice ?? patient.price),
           },
         ];
-  const items = sourceItems.map((item) => ({
-    ...item,
-    normalizedCategory: normalizeCategory(item.category, patient),
-  }));
+  const savedTotal = Number(patient.totalPrice ?? patient.price);
+  const items = sourceItems.map((item) => {
+    const quantity =
+      Number.isFinite(Number(item.quantity)) && Number(item.quantity) > 0
+        ? Number(item.quantity)
+        : 1;
+    const explicitTotal =
+      item.totalPrice !== undefined && Number.isFinite(Number(item.totalPrice))
+        ? Number(item.totalPrice)
+        : undefined;
+    const rawUnitPrice =
+      item.unitPrice !== undefined && Number.isFinite(Number(item.unitPrice))
+        ? Number(item.unitPrice)
+        : undefined;
+    const totalPrice =
+      explicitTotal ??
+      (rawUnitPrice !== undefined
+        ? Math.round(rawUnitPrice * quantity * 100) / 100
+        : sourceItems.length === 1 && Number.isFinite(savedTotal)
+          ? savedTotal
+          : undefined);
+    const unitPrice =
+      rawUnitPrice ??
+      (totalPrice !== undefined ? totalPrice / quantity : undefined);
+
+    return {
+      ...item,
+      quantity,
+      unitPrice,
+      totalPrice,
+      normalizedCategory: normalizeCategory(item.category, patient),
+    };
+  });
   const status = getPatientStatus(patient);
   const lineTotals = items.map(itemTotal);
-  const savedTotal = Number(patient.totalPrice ?? patient.price);
   const total =
     status === "refunded" || status === "pending"
       ? 0
       : lineTotals.every((amount): amount is number => amount !== null)
-        ? lineTotals.reduce((sum, amount) => sum + amount, 0)
+        ? Math.round(
+            lineTotals.reduce((sum, amount) => sum + amount, 0) * 100,
+          ) / 100
         : Number.isFinite(savedTotal)
           ? savedTotal
           : 0;
@@ -454,7 +481,10 @@ export default function DoctorProfileClient({
           <div className="rounded-xl bg-white p-5 shadow-sm">
             <p className="text-sm text-gray-600">{t("doctors.todayRevenue")}</p>
             <p className="mt-2 text-2xl font-bold text-green-700">
-              {todayRevenue.toLocaleString(language === "ar" ? "ar-EG" : "en-US")}{" "}
+              {todayRevenue.toLocaleString(
+                language === "ar" ? "ar-EG" : "en-US",
+                { maximumFractionDigits: 2 },
+              )}{" "}
               {t("common.currency")}
             </p>
           </div>
@@ -498,16 +528,36 @@ export default function DoctorProfileClient({
                         return (
                           <p key={category} className="mb-1 last:mb-0">
                             <strong>{t(categoryLabels[category])}: </strong>
-                            {categoryItems
-                              .map((item) => {
-                                const quantity =
-                                  Number.isFinite(Number(item.quantity)) &&
-                                  Number(item.quantity) > 1
-                                    ? ` × ${item.quantity}`
-                                    : "";
-                                return `${item.name || activity.patient.service}${quantity}`;
-                              })
-                              .join("، ")}
+                            <span className="block space-y-1 ps-2">
+                              {categoryItems.map((item, index) => (
+                                <span
+                                  key={`${item.name || "service"}-${index}`}
+                                  className="block"
+                                >
+                                  <span className="font-medium">
+                                    {item.name || activity.patient.service}
+                                  </span>
+                                  <span className="block text-xs text-gray-600">
+                                    {t("dashboard.quantity")}: {item.quantity}{" "}
+                                    × {item.unitPrice ?? "—"}{" "}
+                                    {t("common.currency")} ={" "}
+                                    {item.totalPrice ?? "—"}{" "}
+                                    {t("common.currency")}
+                                  </span>
+                                </span>
+                              ))}
+                              <span className="block text-xs font-semibold">
+                                {t("doctors.categorySubtotal")}:{" "}
+                                {Math.round(
+                                  categoryItems.reduce(
+                                    (subtotal, item) =>
+                                      subtotal + (item.totalPrice ?? 0),
+                                    0,
+                                  ) * 100,
+                                ) / 100}{" "}
+                                {t("common.currency")}
+                              </span>
+                            </span>
                           </p>
                         );
                       })}
