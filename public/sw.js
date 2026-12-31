@@ -5,7 +5,7 @@ if (!BUILD_ID) {
   throw new Error("The offline manifest is missing its build ID.");
 }
 
-const CACHE_NAME = `clinic-offline-${BUILD_ID}`;
+const CACHE_NAME = `clinic-offline-v2-${BUILD_ID}`;
 const PRECACHE_ROUTES = self.__CLINIC_PRECACHE_ROUTES__;
 const PRECACHE_ASSETS = self.__CLINIC_PRECACHE_ASSETS__;
 const FALLBACK_ROUTES = ["/~offline", "/offline.html", "/"];
@@ -30,10 +30,16 @@ function isApiRequest(url) {
 function isNextFlightRequest(request, url) {
   return (
     url.searchParams.has("_rsc") ||
+    url.searchParams.has("__nextDataReq") ||
+    url.pathname.startsWith("/_next/data/") ||
     request.headers.has("rsc") ||
     request.headers.has("next-router-state-tree") ||
     request.headers.has("next-router-prefetch")
   );
+}
+
+function fetchNetworkOnly(request) {
+  return fetch(request, { cache: "no-store" });
 }
 
 self.addEventListener("install", (event) => {
@@ -88,20 +94,20 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   if (isApiRequest(url)) {
-    event.respondWith(fetch(request));
+    event.respondWith(fetchNetworkOnly(request));
     return;
   }
 
   if (url.origin !== self.location.origin) return;
 
   if (isNextFlightRequest(request, url)) {
-    event.respondWith(fetch(request));
+    event.respondWith(fetchNetworkOnly(request));
     return;
   }
 
   if (url.pathname.startsWith("/_next/")) {
     if (!url.pathname.startsWith("/_next/static/")) {
-      event.respondWith(fetch(request));
+      event.respondWith(fetchNetworkOnly(request));
       return;
     }
 

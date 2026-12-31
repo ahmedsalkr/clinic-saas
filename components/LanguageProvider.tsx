@@ -24,6 +24,8 @@ interface LanguageContextValue {
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
+let languageSnapshot: Language | null = null;
+
 function isLanguage(value: string | null): value is Language {
   return value === "ar" || value === "en";
 }
@@ -37,15 +39,18 @@ const languageListeners = new Set<() => void>();
 
 function getLanguageSnapshot(): Language {
   if (typeof window === "undefined") return "ar";
+  if (languageSnapshot !== null) return languageSnapshot;
   const savedLanguage = localStorage.getItem("language");
-  return isLanguage(savedLanguage) ? savedLanguage : "ar";
+  languageSnapshot = isLanguage(savedLanguage) ? savedLanguage : "ar";
+  return languageSnapshot;
 }
 
 function subscribeToLanguage(listener: () => void) {
   languageListeners.add(listener);
   const handleStorage = (event: StorageEvent) => {
     if (event.key === "language") {
-      updateDocumentLanguage(getLanguageSnapshot());
+      languageSnapshot = isLanguage(event.newValue) ? event.newValue : "ar";
+      updateDocumentLanguage(languageSnapshot);
       for (const notify of languageListeners) notify();
     }
   };
@@ -59,6 +64,7 @@ function subscribeToLanguage(listener: () => void) {
 
 function setStoredLanguage(language: Language) {
   localStorage.setItem("language", language);
+  languageSnapshot = language;
   updateDocumentLanguage(language);
   for (const listener of languageListeners) listener();
 }

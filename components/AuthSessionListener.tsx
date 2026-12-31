@@ -23,6 +23,15 @@ export default function AuthSessionListener() {
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
 
+    const pendingTimers = new Set<number>();
+    const schedule = (callback: () => void) => {
+      const timer = window.setTimeout(() => {
+        pendingTimers.delete(timer);
+        callback();
+      }, 0);
+      pendingTimers.add(timer);
+    };
+
     const {
       data: { subscription },
     } = getSupabaseClient().auth.onAuthStateChange((event, session) => {
@@ -30,22 +39,27 @@ export default function AuthSessionListener() {
         session &&
         (event === "TOKEN_REFRESHED" || event === "USER_UPDATED")
       ) {
-        window.setTimeout(() => router.refresh(), 0);
+        schedule(() => router.refresh());
         return;
       }
 
       if (event === "SIGNED_OUT") {
         clearCachedProfile();
         if (isProtectedPath(pathname)) {
-          window.setTimeout(
+          schedule(
             () => navigateTo("/login", () => router.replace("/login")),
-            0,
           );
         }
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      subscription.unsubscribe();
+      for (const timer of pendingTimers) {
+        window.clearTimeout(timer);
+      }
+      pendingTimers.clear();
+    };
   }, [pathname, router]);
 
   return null;

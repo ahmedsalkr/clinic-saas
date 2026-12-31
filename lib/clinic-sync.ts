@@ -27,9 +27,19 @@ interface RemoteRecord {
 
 const LEGACY_OUTBOX_KEY = "clinic:sync:outbox";
 const LEGACY_MIGRATION_KEY = "clinic:sync:legacy-migration";
+const localRecordsCache = new Map<
+  string,
+  { serialized: string; records: ClinicRecord[] }
+>();
+let cachedClinicId: string | null | undefined;
 
 function activeClinicId() {
-  return localStorage.getItem("clinic:active-id");
+  const clinicId = localStorage.getItem("clinic:active-id");
+  if (clinicId !== cachedClinicId) {
+    localRecordsCache.clear();
+    cachedClinicId = clinicId;
+  }
+  return clinicId;
 }
 
 function recordsKey(collection: ClinicCollection) {
@@ -51,6 +61,7 @@ function writeLocalRecords(collection: ClinicCollection, records: ClinicRecord[]
   const key = recordsKey(collection);
   if (!key) throw new Error("Sign in to a clinic before accessing its local data.");
   localStorage.setItem(key, JSON.stringify(records));
+  localRecordsCache.delete(key);
 }
 
 function stableHash(value: string) {
@@ -100,6 +111,11 @@ export function readLocalRecords<T extends object = ClinicRecord>(
   const stored = localStorage.getItem(key);
   if (!stored) return [];
 
+  const cached = localRecordsCache.get(key);
+  if (cached?.serialized === stored) {
+    return cached.records.map((record) => ({ ...record })) as T[];
+  }
+
   const parsed: unknown = JSON.parse(stored);
   if (!Array.isArray(parsed)) {
     throw new Error(`Local ${collection} data must be an array.`);
@@ -108,11 +124,14 @@ export function readLocalRecords<T extends object = ClinicRecord>(
   const records = parsed.map((value, index) =>
     normalizeRecord(collection, value, index),
   );
-  if (JSON.stringify(parsed) !== JSON.stringify(records)) {
-    localStorage.setItem(key, JSON.stringify(records));
+  const normalized = JSON.stringify(records);
+  if (JSON.stringify(parsed) !== normalized) {
+    localStorage.setItem(key, normalized);
   }
 
-  return records as T[];
+  const serialized = JSON.stringify(parsed) === normalized ? stored : normalized;
+  localRecordsCache.set(key, { serialized, records });
+  return records.map((record) => ({ ...record })) as T[];
 }
 
 function readOutbox(): PendingChange[] {

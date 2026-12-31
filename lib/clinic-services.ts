@@ -124,6 +124,12 @@ function cacheKey(clinicId: string) {
   return `clinic:${clinicId}:services`;
 }
 
+let cachedServicesSnapshot: {
+  key: string;
+  serialized: string;
+  services: ClinicService[];
+} | null = null;
+
 function pendingKey(clinicId: string) {
   return `clinic:${clinicId}:pending-services`;
 }
@@ -143,9 +149,22 @@ function isTransientDataError(error: unknown) {
 
 export function readCachedClinicServices(clinicId: string): ClinicService[] {
   if (typeof window === "undefined") return [];
-  const cached = localStorage.getItem(cacheKey(clinicId));
-  if (!cached) return [];
-  return parseClinicServices(JSON.parse(cached), clinicId);
+  const key = cacheKey(clinicId);
+  const serialized = localStorage.getItem(key);
+  if (!serialized) {
+    if (cachedServicesSnapshot?.key === key) cachedServicesSnapshot = null;
+    return [];
+  }
+  if (
+    cachedServicesSnapshot?.key === key &&
+    cachedServicesSnapshot.serialized === serialized
+  ) {
+    return cachedServicesSnapshot.services.map((service) => ({ ...service }));
+  }
+
+  const services = parseClinicServices(JSON.parse(serialized), clinicId);
+  cachedServicesSnapshot = { key, serialized, services };
+  return services.map((service) => ({ ...service }));
 }
 
 export function getPendingClinicServicesCount(clinicId: string) {
@@ -177,7 +196,9 @@ export function cacheClinicServices(
   services: ClinicService[],
 ) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(cacheKey(clinicId), JSON.stringify(services));
+  const key = cacheKey(clinicId);
+  localStorage.setItem(key, JSON.stringify(services));
+  if (cachedServicesSnapshot?.key === key) cachedServicesSnapshot = null;
   window.dispatchEvent(new Event("clinic-local-data-changed"));
 }
 

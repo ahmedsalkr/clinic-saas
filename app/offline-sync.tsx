@@ -305,6 +305,7 @@ export default function OfflineSync() {
     const handleSync = () => {
       void runSync();
     };
+    let authSyncTimer: number | null = null;
     const supabase = getSupabaseClient();
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (
@@ -313,7 +314,13 @@ export default function OfflineSync() {
       ) {
         return;
       }
-      window.setTimeout(handleSync, 0);
+      if (authSyncTimer !== null) {
+        window.clearTimeout(authSyncTimer);
+      }
+      authSyncTimer = window.setTimeout(() => {
+        authSyncTimer = null;
+        handleSync();
+      }, 0);
     });
 
     window.addEventListener("online", handleSync);
@@ -322,6 +329,9 @@ export default function OfflineSync() {
 
     return () => {
       data.subscription.unsubscribe();
+      if (authSyncTimer !== null) {
+        window.clearTimeout(authSyncTimer);
+      }
       window.removeEventListener("online", handleSync);
       window.removeEventListener("clinic-sync-needed", handleSync);
       window.removeEventListener("focus", handleSync);

@@ -177,11 +177,15 @@ export default function ClinicSettingsPage() {
 
   useEffect(() => {
     let active = true;
+    let loadController: AbortController | null = null;
     let refreshCatalog: (() => void) | null = null;
     const load = async () => {
+      loadController?.abort();
+      const controller = new AbortController();
+      loadController = controller;
       try {
         const profile = await getCurrentProfile();
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         if (!profile || profile.role !== "admin") {
           navigateTo("/", () => router.replace("/"));
           return;
@@ -233,7 +237,9 @@ export default function ClinicSettingsPage() {
 
         const response = await fetch("/api/clinic/profile", {
           headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
         });
+        if (!active || controller.signal.aborted) return;
         const result = (await response.json()) as ClinicResponse;
         if (!response.ok || !result.clinic) {
           throw new Error(result.error || t("settings.loadError"));
@@ -243,19 +249,21 @@ export default function ClinicSettingsPage() {
         setAddress(result.clinic.address);
         setLogoUrl(result.clinic.logo_url ?? "");
       } catch (error) {
+        if (controller.signal.aborted) return;
         if (active && navigator.onLine && !(error instanceof TypeError)) {
           setErrorMessage(
             error instanceof Error ? error.message : t("settings.loadError"),
           );
         }
       } finally {
-        if (active) setIsLoading(false);
+        if (active && !controller.signal.aborted) setIsLoading(false);
       }
     };
     void load();
     window.addEventListener("online", load);
     return () => {
       active = false;
+      loadController?.abort();
       window.removeEventListener("online", load);
       if (refreshCatalog) {
         window.removeEventListener("online", refreshCatalog);
