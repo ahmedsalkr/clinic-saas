@@ -116,6 +116,7 @@ interface Patient {
   paymentTransactions?: PaymentTransaction[];
   archivedAt?: string;
   archivedBy?: string;
+  updated_at?: string | null;
 }
 
 interface Doctor {
@@ -269,6 +270,51 @@ function getPatientInvoiceItems(patient: Patient) {
   return patient.items ?? patient.invoiceItems ?? [];
 }
 
+function normalizeDailyLogDate(value: string | null | undefined): string {
+  const normalizedValue = value
+    ?.trim()
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
+  if (!normalizedValue) return "";
+
+  const isoDate = normalizedValue.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T\s])/,
+  );
+  let year: number;
+  let month: number;
+  let day: number;
+
+  if (isoDate) {
+    year = Number(isoDate[1]);
+    month = Number(isoDate[2]);
+    day = Number(isoDate[3]);
+  } else {
+    const parts = normalizedValue.split(/[/-]/);
+    if (parts.length !== 3 || parts.some((part) => !part)) return "";
+    const [first, second, third] = parts;
+    if (first.length === 4) {
+      year = Number(first);
+      month = Number(second);
+      day = Number(third);
+    } else {
+      year = Number(third);
+      month = Number(second);
+      day = Number(first);
+    }
+  }
+
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    !Number.isFinite(parsedDate.getTime()) ||
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() !== month - 1 ||
+    parsedDate.getUTCDate() !== day
+  ) {
+    return "";
+  }
+
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 function getPatientDoctorNames(patient: Patient) {
   const itemDoctorNames = getPatientInvoiceItems(patient)
     .map((item) => item.doctorName?.trim())
@@ -374,6 +420,8 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<"register" | "list">("register");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [todayDate, setTodayDate] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [userRole, setUserRole] = useState<"admin" | "employee" | null>(null);
   const [clinicWorkspaceId, setClinicWorkspaceId] = useState("");
@@ -388,6 +436,7 @@ export default function Home() {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const patientSubmitStarted = useRef(false);
   const signOutStarted = useRef(false);
+  const dailyLogDateFiltersInitialized = useRef(false);
   // حالات إدخال المريض
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
@@ -525,7 +574,15 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     let refreshClinicCatalog: (() => void) | null = null;
-    const refreshTodayDate = () => setTodayDate(getLocalDateString());
+    const refreshTodayDate = () => {
+      const currentDate = getLocalDateString();
+      setTodayDate(currentDate);
+      if (!dailyLogDateFiltersInitialized.current) {
+        setStartDate(currentDate);
+        setEndDate(currentDate);
+        dailyLogDateFiltersInitialized.current = true;
+      }
+    };
     refreshTodayDate();
     window.addEventListener("focus", refreshTodayDate);
     let realtimeChannel: ReturnType<
@@ -1433,7 +1490,16 @@ export default function Home() {
   const filteredPatients = visibleDailyLogPatients.filter((patient) => {
     const matchesSearch =
       patient.name.includes(searchTerm) || patient.phone.includes(searchTerm);
-    if (!matchesSearch || !selectedDoctor) return matchesSearch;
+    const patientDate =
+      normalizeDailyLogDate(patient.date) ||
+      normalizeDailyLogDate(patient.updated_at);
+    const matchesDate =
+      (!startDate && !endDate) ||
+      (Boolean(patientDate) &&
+        (!startDate || patientDate >= startDate) &&
+        (!endDate || patientDate <= endDate));
+    if (!matchesSearch || !matchesDate) return false;
+    if (!selectedDoctor) return true;
     return (
       getPatientDoctorNames(patient).includes(selectedDoctor.name) ||
       getPatientItemsForDoctor(patient, selectedDoctor.name).length > 0
@@ -3104,7 +3170,7 @@ export default function Home() {
                 </label>
             </div>
 
-            <div className="mb-4 grid gap-3 sm:grid-cols-2">
+            <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <input
                 type="text"
                 placeholder={t("dashboard.searchPatients")}
@@ -3125,6 +3191,36 @@ export default function Home() {
                   </option>
                 ))}
               </select>
+              <div>
+                <label
+                  htmlFor="daily-log-start-date"
+                  className="mb-1 block text-sm font-bold text-gray-700 dark:text-gray-300"
+                >
+                  {t("admin.fromDate")}
+                </label>
+                <input
+                  id="daily-log-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(event) => setStartDate(event.target.value)}
+                  className="w-full rounded-lg border border-gray-300 p-3 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="daily-log-end-date"
+                  className="mb-1 block text-sm font-bold text-gray-700 dark:text-gray-300"
+                >
+                  {t("admin.toDate")}
+                </label>
+                <input
+                  id="daily-log-end-date"
+                  type="date"
+                  value={endDate}
+                  onChange={(event) => setEndDate(event.target.value)}
+                  className="w-full rounded-lg border border-gray-300 p-3 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                />
+              </div>
             </div>
 
             <div className="overflow-x-auto">
