@@ -1210,18 +1210,33 @@ export default function AdminDashboard() {
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-start">
+            <table className="w-full table-fixed text-start text-xs">
+              <colgroup>
+                <col style={{ width: "22%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "12%" }} />
+                <col style={{ width: "17%" }} />
+                <col style={{ width: "12%" }} />
+                <col style={{ width: "10%" }} />
+                <col style={{ width: "11%" }} />
+              </colgroup>
               <thead>
                 <tr className="bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-white">
-                  <th className="p-3">{t("admin.doctorName")}</th>
-                  <th className="p-3">{t("admin.consultationsCount")}</th>
-                  <th className="p-3">{t("admin.additionalServicesCount")}</th>
-                  <th className="p-3">{t("admin.doctorRevenue")}</th>
-                  <th className="p-3">{t("doctors.doctorShare")}</th>
-                  <th className="p-3">{t("doctors.minDailyGuarantee")}</th>
-                  <th className="p-3">{t("doctors.finalDue")}</th>
-                  <th className="p-3">{t("doctors.guaranteeWarning")}</th>
-                  <th className="p-3">{t("doctors.actionsColumn")}</th>
+                  <th className="break-words px-2 py-2">{t("admin.doctorName")}</th>
+                  <th className="break-words px-1 py-2">{t("admin.consultationsShort")}</th>
+                  <th className="break-words px-1 py-2">{t("admin.servicesShort")}</th>
+                  <th className="break-words px-1 py-2">{t("admin.doctorRevenue")}</th>
+                  <th className="break-words px-1 py-2">{t("admin.doctorRateMinimum")}</th>
+                  <th className="break-words px-1 py-2">{t("doctors.finalDue")}</th>
+                  <th
+                    className="px-1 py-2 text-center"
+                    aria-label={t("doctors.guaranteeWarning")}
+                    title={t("doctors.guaranteeWarning")}
+                  >
+                    ⚠️
+                  </th>
+                  <th className="break-words px-1 py-2">{t("doctors.actionsColumn")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1252,113 +1267,114 @@ export default function AdminDashboard() {
                       key={performance.doctor.id}
                       className="border-t border-gray-200 dark:border-gray-700"
                     >
-                    <td className="p-3 font-semibold text-gray-900 dark:text-gray-100">
-                      <div>{performance.doctor.name}</div>
-                      <p className="mt-1 text-xs font-normal text-gray-600 dark:text-gray-300">
-                        {t("doctors.workingDays")}:{" "}
-                        {workingDays || t("doctors.scheduleNotSet")}
-                      </p>
-                      <p className="text-xs font-normal text-gray-600 dark:text-gray-300">
-                        {t("doctors.workingHours")}:{" "}
-                        {workingHours.start && workingHours.end
-                          ? `${workingHours.start} - ${workingHours.end}`
-                          : t("doctors.scheduleNotSet")}
-                      </p>
-                      {performance.workDays > 1 && (
-                        <details className="mt-1 text-xs font-normal">
-                          <summary className="cursor-pointer text-blue-700 dark:text-blue-300">
-                            {t("doctors.dailyGuaranteeBreakdown")}
-                          </summary>
-                          <div className="mt-2 space-y-2">
-                            {performance.dailyBreakdown.map((day) => (
-                              <div
-                                key={day.date}
-                                className="rounded bg-gray-50 p-2 text-gray-700 dark:bg-gray-900 dark:text-gray-300"
-                              >
-                                <p className="font-semibold">{day.date}</p>
-                                <p>
-                                  {t("admin.doctorRevenue")}: {day.revenue}{" "}
-                                  {t("common.currency")}
-                                </p>
-                                <p>
-                                  {t("doctors.doctorShare")}: {day.doctorShare}{" "}
-                                  {t("common.currency")}
-                                </p>
-                                <p>
-                                  {t("doctors.finalDue")}: {day.finalDue}{" "}
-                                  {t("common.currency")}
-                                </p>
-                                {day.minimumDifference > 0 && (
-                                  <p className="font-semibold text-amber-800 dark:text-amber-300">
-                                    {t("doctors.guaranteeDifference")}:{" "}
-                                    {day.minimumDifference}{" "}
+                      <td className="break-words px-2 py-2 font-semibold text-gray-900 dark:text-gray-100">
+                        <div>{performance.doctor.name}</div>
+                        <p className="mt-1 text-[10px] font-normal leading-tight text-gray-600 dark:text-gray-300">
+                          {t("doctors.workingDays")}:{" "}
+                          {workingDays || t("doctors.scheduleNotSet")}
+                        </p>
+                        <p className="text-[10px] font-normal leading-tight text-gray-600 dark:text-gray-300">
+                          {t("doctors.workingHours")}:{" "}
+                          {workingHours.start && workingHours.end
+                            ? `${workingHours.start} - ${workingHours.end}`
+                            : t("doctors.scheduleNotSet")}
+                        </p>
+                        {performance.workDays > 1 && (
+                          <details className="mt-1 font-normal">
+                            <summary className="cursor-pointer text-blue-700 dark:text-blue-300">
+                              {t("doctors.dailyGuaranteeBreakdown")}
+                            </summary>
+                            <div className="mt-2 space-y-2">
+                              {performance.dailyBreakdown.map((day) => (
+                                <div
+                                  key={day.date}
+                                  className="rounded bg-gray-50 p-2 text-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                                >
+                                  <p className="font-semibold">{day.date}</p>
+                                  <p>
+                                    {t("admin.doctorRevenue")}: {day.revenue}{" "}
                                     {t("common.currency")}
                                   </p>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </details>
-                      )}
-                    </td>
-                    <td className="p-3">{performance.consultations}</td>
-                    <td className="p-3">{performance.additionalServices}</td>
-                    <td className="p-3 font-bold text-green-700 dark:text-green-400">
-                      {performance.revenue} {t("common.currency")}
-                    </td>
-                    <td className="p-3 font-semibold">
-                      {performance.commissionPercentage}%:{" "}
-                      {performance.doctorShare} {t("common.currency")}
-                    </td>
-                    <td className="p-3">
-                      <span className="font-semibold">
-                        {performance.minimumGuarantee} {t("common.currency")}
-                      </span>
-                      {performance.workDays > 0 && (
-                        <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-                          {performance.minDailyGuarantee} ×{" "}
-                          {performance.workDays} {t("doctors.activeDays")}
-                        </span>
-                      )}
-                    </td>
-                    <td className="p-3 font-bold text-green-700 dark:text-green-400">
-                      {performance.finalDue} {t("common.currency")}
-                    </td>
-                    <td className="p-3">
-                      {performance.minimumDifference > 0 ? (
-                        <span
-                          role="img"
-                          aria-label={minimumGuaranteeWarning}
-                          title={minimumGuaranteeWarning}
-                          className="font-semibold text-amber-700 dark:text-amber-300"
-                        >
-                          ⚠️ {performance.minimumDifference}{" "}
+                                  <p>
+                                    {t("doctors.doctorShare")}: {day.doctorShare}{" "}
+                                    {t("common.currency")}
+                                  </p>
+                                  <p>
+                                    {t("doctors.finalDue")}: {day.finalDue}{" "}
+                                    {t("common.currency")}
+                                  </p>
+                                  {day.minimumDifference > 0 && (
+                                    <p className="font-semibold text-amber-800 dark:text-amber-300">
+                                      {t("doctors.guaranteeDifference")}:{" "}
+                                      {day.minimumDifference}{" "}
+                                      {t("common.currency")}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </details>
+                        )}
+                      </td>
+                      <td className="px-1 py-2 text-center">
+                        {performance.consultations}
+                      </td>
+                      <td className="px-1 py-2 text-center">
+                        {performance.additionalServices}
+                      </td>
+                      <td className="whitespace-nowrap px-1 py-2 font-bold text-green-700 dark:text-green-400">
+                        {performance.revenue} {t("common.currency")}
+                      </td>
+                      <td className="break-words px-1 py-2">
+                        <span className="font-semibold">
+                          {performance.commissionPercentage}% /{" "}
+                          {performance.minDailyGuarantee}{" "}
                           {t("common.currency")}
                         </span>
-                      ) : (
-                        <span className="text-gray-400">—</span>
-                      )}
-                    </td>
-                    <td className="p-3">
-                      <button
-                        type="button"
-                        disabled={isNavigating}
-                        onClick={() =>
-                          navigate(
-                            `/doctors/${encodeURIComponent(performance.doctor.id)}`,
-                          )
-                        }
-                        className="rounded-lg bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-200 disabled:opacity-50 dark:bg-blue-950/40 dark:text-blue-200"
-                      >
-                        {t("doctors.viewProfile")}
-                      </button>
-                    </td>
+                        <span className="block text-[10px] leading-tight text-gray-500 dark:text-gray-400">
+                          {performance.workDays > 0
+                            ? `${performance.minDailyGuarantee} × ${performance.workDays} ${t("doctors.activeDays")} = ${performance.minimumGuarantee} ${t("common.currency")}`
+                            : t("doctors.activeDays") + ": 0"}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-1 py-2 font-bold text-green-700 dark:text-green-400">
+                        {performance.finalDue} {t("common.currency")}
+                      </td>
+                      <td className="px-1 py-2 text-center">
+                        {performance.minimumDifference > 0 ? (
+                          <span
+                            role="img"
+                            aria-label={minimumGuaranteeWarning}
+                            title={minimumGuaranteeWarning}
+                            className="whitespace-nowrap font-semibold text-amber-700 dark:text-amber-300"
+                          >
+                            ⚠️ {performance.minimumDifference}{" "}
+                            {t("common.currency")}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-1 py-2">
+                        <button
+                          type="button"
+                          disabled={isNavigating}
+                          onClick={() =>
+                            navigate(
+                              `/doctors/${encodeURIComponent(performance.doctor.id)}`,
+                            )
+                          }
+                          className="w-full break-words rounded-lg bg-blue-100 px-1 py-1.5 text-[11px] font-semibold leading-tight text-blue-800 hover:bg-blue-200 disabled:opacity-50 dark:bg-blue-950/40 dark:text-blue-200"
+                        >
+                          {t("doctors.viewProfile")}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
                 {doctorPerformance.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="p-6 text-center text-gray-500">
+                    <td colSpan={8} className="p-4 text-center text-gray-500">
                       {t("admin.noDoctorProfiles")}
                     </td>
                   </tr>
