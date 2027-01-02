@@ -85,6 +85,7 @@ interface PaymentTransaction {
 
 type PaymentMode = "cash" | "electronic" | "split";
 type ConsultationType = "consultation" | "examination";
+type DailyLogFinancialFilter = "all" | "debts" | "credits" | "discounts";
 
 interface Patient {
   id: string;
@@ -513,6 +514,8 @@ export default function Home() {
   const [printData, setPrintData] = useState<Patient | null>(null);
   const [patientsList, setPatientsList] = useState<Patient[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [dailyLogFinancialFilter, setDailyLogFinancialFilter] =
+    useState<DailyLogFinancialFilter>("all");
   const [doctorFilterId, setDoctorFilterId] = useState("");
   const [employeeFilterName, setEmployeeFilterName] = useState("");
   const [showArchivedDailyRecords, setShowArchivedDailyRecords] =
@@ -1487,24 +1490,70 @@ export default function Home() {
     }
     return true;
   });
-  const filteredPatients = visibleDailyLogPatients.filter((patient) => {
-    const matchesSearch =
-      patient.name.includes(searchTerm) || patient.phone.includes(searchTerm);
+  const dateFilteredPatients = visibleDailyLogPatients.filter((patient) => {
     const patientDate =
       normalizeDailyLogDate(patient.date) ||
       normalizeDailyLogDate(patient.updated_at);
-    const matchesDate =
+    return (
       (!startDate && !endDate) ||
       (Boolean(patientDate) &&
         (!startDate || patientDate >= startDate) &&
-        (!endDate || patientDate <= endDate));
-    if (!matchesSearch || !matchesDate) return false;
-    if (!selectedDoctor) return true;
-    return (
-      getPatientDoctorNames(patient).includes(selectedDoctor.name) ||
-      getPatientItemsForDoctor(patient, selectedDoctor.name).length > 0
+        (!endDate || patientDate <= endDate))
     );
   });
+  const dailyLogFinancialSummary = dateFilteredPatients.reduce(
+    (summary, patient) => {
+      const { remaining, discount } = getPatientPaymentSummary(patient);
+      if (remaining > 0) {
+        summary.debtCount += 1;
+        summary.debtTotal = calculateServiceTotal(
+          1,
+          summary.debtTotal + remaining,
+        );
+      } else if (remaining < 0) {
+        summary.creditCount += 1;
+        summary.creditTotal = calculateServiceTotal(
+          1,
+          summary.creditTotal + Math.abs(remaining),
+        );
+      }
+      if (discount > 0) {
+        summary.discountCount += 1;
+        summary.discountTotal = calculateServiceTotal(
+          1,
+          summary.discountTotal + discount,
+        );
+      }
+      return summary;
+    },
+    {
+      debtCount: 0,
+      debtTotal: 0,
+      creditCount: 0,
+      creditTotal: 0,
+      discountCount: 0,
+      discountTotal: 0,
+    },
+  );
+  const filteredPatients = dateFilteredPatients.filter((patient) => {
+    const matchesSearch =
+      patient.name.includes(searchTerm) || patient.phone.includes(searchTerm);
+    const matchesDoctor =
+      !selectedDoctor ||
+      getPatientDoctorNames(patient).includes(selectedDoctor.name) ||
+      getPatientItemsForDoctor(patient, selectedDoctor.name).length > 0;
+    const { remaining, discount } = getPatientPaymentSummary(patient);
+    const matchesFinancialFilter =
+      dailyLogFinancialFilter === "all" ||
+      (dailyLogFinancialFilter === "debts" && remaining > 0) ||
+      (dailyLogFinancialFilter === "credits" && remaining < 0) ||
+      (dailyLogFinancialFilter === "discounts" && discount > 0);
+    return matchesSearch && matchesDoctor && matchesFinancialFilter;
+  });
+  const formatDailyLogAmount = (amount: number) =>
+    amount.toLocaleString(language === "ar" ? "ar-EG" : "en-US", {
+      maximumFractionDigits: 2,
+    });
 
   const todayRevenue = visibleDailyLogPatients.reduce(
     (sum, patient) => sum + getPatientRevenueOnDate(patient, todayDate),
@@ -3223,6 +3272,97 @@ export default function Home() {
               </div>
             </div>
 
+            <div className="mb-4 grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg bg-red-50 p-4 dark:bg-red-950/30">
+                <p className="text-sm font-semibold text-red-800 dark:text-red-200">
+                  {t("dashboard.totalDebts")}
+                </p>
+                <p className="mt-1 text-xl font-bold text-red-950 dark:text-red-100">
+                  {formatDailyLogAmount(dailyLogFinancialSummary.debtTotal)}{" "}
+                  {t("common.currency")}
+                </p>
+              </div>
+              <div className="rounded-lg bg-purple-50 p-4 dark:bg-purple-950/30">
+                <p className="text-sm font-semibold text-purple-800 dark:text-purple-200">
+                  {t("dashboard.totalCredits")}
+                </p>
+                <p className="mt-1 text-xl font-bold text-purple-950 dark:text-purple-100">
+                  {formatDailyLogAmount(dailyLogFinancialSummary.creditTotal)}{" "}
+                  {t("common.currency")}
+                </p>
+              </div>
+              <div className="rounded-lg bg-amber-50 p-4 dark:bg-amber-950/30">
+                <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
+                  {t("dashboard.totalDiscounts")}
+                </p>
+                <p className="mt-1 text-xl font-bold text-amber-950 dark:text-amber-100">
+                  {formatDailyLogAmount(dailyLogFinancialSummary.discountTotal)}{" "}
+                  {t("common.currency")}
+                </p>
+              </div>
+            </div>
+
+            <div
+              role="group"
+              aria-label={t("dashboard.financialStatusFilters")}
+              className="mb-4 flex flex-wrap gap-2"
+            >
+              {(
+                [
+                  {
+                    filter: "all",
+                    label: t("dashboard.allFinancialStatuses"),
+                    count: dateFilteredPatients.length,
+                  },
+                  {
+                    filter: "debts",
+                    label: t("dashboard.withDebts"),
+                    count: dailyLogFinancialSummary.debtCount,
+                  },
+                  {
+                    filter: "credits",
+                    label: t("dashboard.withCredit"),
+                    count: dailyLogFinancialSummary.creditCount,
+                  },
+                  {
+                    filter: "discounts",
+                    label: t("dashboard.withDiscount"),
+                    count: dailyLogFinancialSummary.discountCount,
+                  },
+                ] satisfies {
+                  filter: DailyLogFinancialFilter;
+                  label: string;
+                  count: number;
+                }[]
+              ).map(({ filter, label, count }) => {
+                const isSelected = dailyLogFinancialFilter === filter;
+                return (
+                  <button
+                    key={filter}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setDailyLogFinancialFilter(filter)}
+                    className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold transition ${
+                      isSelected
+                        ? "border-blue-700 bg-blue-700 text-white"
+                        : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
+                    }`}
+                  >
+                    {label}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs ${
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="overflow-x-auto">
               <table className="w-full text-start border-collapse">
                 <thead>
@@ -3365,21 +3505,29 @@ export default function Home() {
                         <div className="mt-1 flex flex-wrap gap-1">
                           {p.status !== "refunded" &&
                             (financialSummary.remaining > 0 ? (
-                              <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">
-                                {t("dashboard.debtStatus")}
+                              <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200">
+                                {t("dashboard.debtStatus")}:{" "}
+                                {formatDailyLogAmount(financialSummary.remaining)}{" "}
+                                {t("common.currency")}
                               </span>
                             ) : financialSummary.remaining < 0 ? (
-                              <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-800">
-                                {t("dashboard.creditStatus")}
+                              <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-800 dark:bg-purple-900/40 dark:text-purple-200">
+                                {t("dashboard.creditStatus")}:{" "}
+                                {formatDailyLogAmount(
+                                  Math.abs(financialSummary.remaining),
+                                )}{" "}
+                                {t("common.currency")}
                               </span>
                             ) : (
-                              <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">
+                              <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800 dark:bg-green-900/40 dark:text-green-200">
                                 {t("dashboard.paidStatus")}
                               </span>
                             ))}
                           {financialSummary.discount > 0 && (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-                              {t("dashboard.discountStatus")}
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                              {t("dashboard.discountStatus")}:{" "}
+                              {formatDailyLogAmount(financialSummary.discount)}{" "}
+                              {t("common.currency")}
                             </span>
                           )}
                           {paymentBreakdown.cash > 0 &&
@@ -3500,7 +3648,9 @@ export default function Home() {
                   {filteredPatients.length === 0 && (
                     <tr>
                       <td colSpan={7} className="text-center p-6 text-gray-500">
-                        {t("dashboard.noResults")}
+                        {dailyLogFinancialFilter === "all"
+                          ? t("dashboard.noResults")
+                          : t("dashboard.noFinancialMatches")}
                       </td>
                     </tr>
                   )}
