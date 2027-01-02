@@ -59,6 +59,22 @@ interface RevenueInvoiceItem {
   totalPrice?: number;
 }
 
+interface RevenuePaymentBreakdown {
+  cash: number;
+  electronic: number;
+  method: string;
+}
+
+interface RevenuePaymentTransaction {
+  type: "payment" | "refund";
+  amount: number;
+  cash?: number;
+  electronic?: number;
+  method?: string;
+  date: string;
+  time?: string;
+}
+
 interface Patient {
   id: string;
   name: string;
@@ -80,8 +96,22 @@ interface Patient {
   room?: string;
   category?: string;
   paymentMethod?: string;
+  paymentBreakdown?: RevenuePaymentBreakdown;
+  paymentTransactions?: RevenuePaymentTransaction[];
+  paidAmount?: number;
+  discountAmount?: number;
+  remainingBalance?: number;
   status?: "paid" | "refunded" | "swapped" | "pending";
 }
+
+type PaymentMethodKey =
+  | "cash"
+  | "visa"
+  | "wallet"
+  | "instapay"
+  | "bankTransfer";
+
+type PaymentMethodTotals = Record<PaymentMethodKey, number>;
 
 interface EmployeeRevenueLine {
   category: RevenueCategory;
@@ -97,6 +127,13 @@ interface EmployeeBreakdown {
   total: number;
   categoryTotals: Record<RevenueCategory, number>;
   items: EmployeeRevenueLine[];
+  paymentTotals: PaymentMethodTotals;
+  expenses: number;
+  discounts: number;
+  debts: number;
+  credits: number;
+  patients: Patient[];
+  expenseItems: Expense[];
 }
 
 const revenueCategoryAliases: Record<string, RevenueCategory> = {
@@ -159,9 +196,171 @@ function getLegacyPatientCategory(patient: Patient): RevenueCategory {
   return "service";
 }
 
+function emptyPaymentMethodTotals(): PaymentMethodTotals {
+  return {
+    cash: 0,
+    visa: 0,
+    wallet: 0,
+    instapay: 0,
+    bankTransfer: 0,
+  };
+}
+
+function normalizeDate(value: string) {
+  const normalizedDigits = value.replace(/[٠-٩]/g, (digit) =>
+    String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)),
+  );
+  if (/^\d{4}-\d{2}-\d{2}$/.test(normalizedDigits)) {
+    return normalizedDigits;
+  }
+
+  const parts = normalizedDigits.split(/[/-]/);
+  if (parts.length !== 3) return normalizedDigits;
+  const [first, second, third] = parts;
+  if (!first || !second || !third) return normalizedDigits;
+  return first.length === 4
+    ? `${first}-${second.padStart(2, "0")}-${third.padStart(2, "0")}`
+    : `${third}-${second.padStart(2, "0")}-${first.padStart(2, "0")}`;
+}
+
+function isDateWithinRange(value: string, startDate: string, endDate: string) {
+  if (!startDate || !endDate || !value) return false;
+  const date = normalizeDate(value);
+  return date >= startDate && date <= endDate;
+}
+
+function getPaymentMethodKey(value: unknown): PaymentMethodKey | null {
+  if (typeof value !== "string") return null;
+  const method = value.trim().toLowerCase();
+  if (
+    method.includes("cash") ||
+    method.includes("كاش") ||
+    method.includes("نقد")
+  ) {
+    return "cash";
+  }
+  if (method.includes("visa") || method.includes("فيزا") || method.includes("card")) {
+    return "visa";
+  }
+  if (
+    method.includes("wallet") ||
+    method.includes("محفظة") ||
+    method.includes("الكترونية")
+  ) {
+    return "wallet";
+  }
+  if (method.includes("instapay") || method.includes("انستاباي")) {
+    return "instapay";
+  }
+  if (
+    method.includes("bank") ||
+    method.includes("transfer") ||
+    method.includes("تحويل")
+  ) {
+    return "bankTransfer";
+  }
+  return null;
+}
+
+function getNonNegativeAmount(value: unknown) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.max(0, amount) : 0;
+}
+
+function getPatientFinancialSummary(patient: Patient) {
+  const rawTotal = Number(patient.totalPrice ?? patient.price);
+  const total = Number.isFinite(rawTotal) ? Math.max(0, rawTotal) : 0;
+  const discount = getNonNegativeAmount(patient.discountAmount);
+  const paid =
+    typeof patient.paidAmount === "number" &&
+    Number.isFinite(patient.paidAmount)
+      ? Math.max(0, patient.paidAmount)
+      : patient.status === "refunded"
+        ? 0
+        : Math.max(0, total - discount);
+  const remaining =
+    typeof patient.remainingBalance === "number" &&
+    Number.isFinite(patient.remainingBalance)
+      ? patient.remainingBalance
+      : total - discount - paid;
+  return { total, discount, paid, remaining };
+}
+
+function getPatientPaymentMethodTotals(
+  patient: Patient,
+  startDate: string,
+  endDate: string,
+): PaymentMethodTotals {
+  const totals = emptyPaymentMethodTotals();
+
+  if (Array.isArray(patient.paymentTransactions)) {
+    for (const transaction of patient.paymentTransactions) {
+      if (!isDateWithinRange(transaction.date, startDate, endDate)) continue;
+      const amount = getNonNegativeAmount(transaction.amount);
+      const fallbackMethod =
+        patient.paymentBreakdown?.method ?? patient.paymentMethod ?? "كاش";
+      const methodKey =
+        getPaymentMethodKey(transaction.method) ??
+        getPaymentMethodKey(fallbackMethod) ??
+        "cash";
+      const cash = Number.isFinite(transaction.cash)
+        ? getNonNegativeAmount(transaction.cash)
+        : methodKey === "cash"
+          ? amount
+          : 0;
+      const electronic = Number.isFinite(transaction.electronic)
+        ? getNonNegativeAmount(transaction.electronic)
+        : methodKey === "cash"
+          ? 0
+          : amount;
+      const direction = transaction.type === "refund" ? -1 : 1;
+      totals.cash += direction * cash;
+
+      if (electronic > 0) {
+        const electronicMethod =
+          methodKey === "cash"
+            ? getPaymentMethodKey(fallbackMethod)
+            : methodKey;
+        totals[electronicMethod ?? "cash"] += direction * electronic;
+      }
+    }
+  } else if (
+    patient.status !== "refunded" &&
+    patient.status !== "pending" &&
+    patient.service !== "تم الاسترجاع" &&
+    isDateWithinRange(patient.date, startDate, endDate)
+  ) {
+    const { paid } = getPatientFinancialSummary(patient);
+    if (patient.paymentBreakdown) {
+      totals.cash += getNonNegativeAmount(patient.paymentBreakdown.cash);
+      const electronic = getNonNegativeAmount(
+        patient.paymentBreakdown.electronic,
+      );
+      if (electronic > 0) {
+        const method =
+          getPaymentMethodKey(patient.paymentBreakdown.method) ??
+          getPaymentMethodKey(patient.paymentMethod);
+        totals[method && method !== "cash" ? method : "cash"] += electronic;
+      }
+    } else {
+      const method = getPaymentMethodKey(patient.paymentMethod) ?? "cash";
+      totals[method] += paid;
+    }
+  }
+
+  for (const method of Object.keys(totals) as PaymentMethodKey[]) {
+    totals[method] = Math.round(totals[method] * 100) / 100;
+  }
+  return totals;
+}
+
 function buildEmployeeBreakdowns(
   patients: Patient[],
+  paymentPatients: Patient[],
+  expenses: Expense[],
   unknownEmployeeLabel: string,
+  startDate: string,
+  endDate: string,
 ): EmployeeBreakdown[] {
   const employees = new Map<string, EmployeeBreakdown>();
   const createEmployee = (name: string): EmployeeBreakdown => ({
@@ -176,17 +375,31 @@ function buildEmployeeBreakdowns(
       supply: 0,
     },
     items: [],
+    paymentTotals: emptyPaymentMethodTotals(),
+    expenses: 0,
+    discounts: 0,
+    debts: 0,
+    credits: 0,
+    patients: [],
+    expenseItems: [],
   });
+  const getEmployee = (name: string) => {
+    const employee = employees.get(name) ?? createEmployee(name);
+    employees.set(name, employee);
+    return employee;
+  };
 
   for (const patient of patients) {
     const employeeName = patient.addedBy?.trim() || unknownEmployeeLabel;
-    const employee =
-      employees.get(employeeName) ?? createEmployee(employeeName);
-    employees.set(employeeName, employee);
+    const employee = getEmployee(employeeName);
+    if (!employee.patients.some((item) => item.id === patient.id)) {
+      employee.patients.push(patient);
+    }
 
     const refunded =
       patient.status === "refunded" || patient.service === "تم الاسترجاع";
     const pending = patient.status === "pending";
+    const financials = getPatientFinancialSummary(patient);
     const patientTotal = Number(patient.price);
     if (
       !refunded &&
@@ -195,6 +408,12 @@ function buildEmployeeBreakdowns(
       patientTotal > 0
     ) {
       employee.total += patientTotal;
+      employee.discounts += financials.discount;
+      if (financials.remaining > 0) {
+        employee.debts += financials.remaining;
+      } else if (financials.remaining < 0) {
+        employee.credits += Math.abs(financials.remaining);
+      }
     }
 
     const invoiceItems = Array.isArray(patient.items)
@@ -246,6 +465,40 @@ function buildEmployeeBreakdowns(
         unitPrice,
         total,
       });
+    }
+  }
+
+  for (const patient of paymentPatients) {
+    const employeeName = patient.addedBy?.trim() || unknownEmployeeLabel;
+    const employee = getEmployee(employeeName);
+    if (!employee.patients.some((item) => item.id === patient.id)) {
+      employee.patients.push(patient);
+    }
+    const patientTotals = getPatientPaymentMethodTotals(
+      patient,
+      startDate,
+      endDate,
+    );
+    for (const method of Object.keys(patientTotals) as PaymentMethodKey[]) {
+      employee.paymentTotals[method] += patientTotals[method];
+    }
+  }
+
+  for (const expense of expenses) {
+    const employeeName = expense.addedBy?.trim() || unknownEmployeeLabel;
+    const employee = getEmployee(employeeName);
+    employee.expenses += Number.isFinite(expense.amount) ? expense.amount : 0;
+    employee.expenseItems.push(expense);
+  }
+
+  for (const employee of employees.values()) {
+    employee.expenses = Math.round(employee.expenses * 100) / 100;
+    employee.discounts = Math.round(employee.discounts * 100) / 100;
+    employee.debts = Math.round(employee.debts * 100) / 100;
+    employee.credits = Math.round(employee.credits * 100) / 100;
+    for (const method of Object.keys(employee.paymentTotals) as PaymentMethodKey[]) {
+      employee.paymentTotals[method] =
+        Math.round(employee.paymentTotals[method] * 100) / 100;
     }
   }
 
@@ -374,6 +627,7 @@ export default function AdminDashboard() {
   // حالات فلترة التاريخ
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [selectedEmployeeName, setSelectedEmployeeName] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -516,18 +770,9 @@ export default function AdminDashboard() {
 
     
   // --- حسابات الإيرادات والمصروفات ---
-  
-  // فلترة المرضى حسب الفترة المحددة
-      const filteredPatients = patientsList.filter((p) => {
-    if (!startDate || !endDate) return false;
-    // إذا كان التاريخ مخزناً بالصيغة القديمة (العربية)
-    let pDate = p.date;
-    if (pDate.includes("/")) {
-        const parts = pDate.replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d).toString()).split("/");
-        if (parts.length === 3) pDate = `${parts[2]}-${parts[1].padStart(2, "0")}-${parts[0].padStart(2, "0")}`;
-    }
-    return pDate >= startDate && pDate <= endDate;
-  });
+  const filteredPatients = patientsList.filter((patient) =>
+    isDateWithinRange(patient.date, startDate, endDate),
+  );
 
   const myPatientsForRevenue = role === "admin" 
     ? filteredPatients 
@@ -669,10 +914,6 @@ export default function AdminDashboard() {
     service: t("dashboard.categoryServices"),
     supply: t("dashboard.categorySupplies"),
   };
-  const employeeBreakdowns = buildEmployeeBreakdowns(
-    myPatientsForRevenue,
-    t("dashboard.unknown"),
-  );
   
   // إيرادات الموظف الحالي
   const myRevenue = filteredPatients
@@ -683,15 +924,9 @@ export default function AdminDashboard() {
   const totalRevenue = filteredPatients.reduce((sum, p) => sum + Number(p.price), 0);
 
   // فلترة المصروفات حسب الفترة المحددة
-    const filteredExpenses = expenses.filter((e) => {
-    if (!startDate || !endDate) return false;
-    let eDate = e.date;
-    if (eDate.includes("/")) {
-        const parts = eDate.replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d).toString()).split("/");
-        if (parts.length === 3) eDate = `${parts[2]}-${parts[1].padStart(2, "0")}-${parts[0].padStart(2, "0")}`;
-    }
-    return eDate >= startDate && eDate <= endDate;
-  });
+  const filteredExpenses = expenses.filter((expense) =>
+    isDateWithinRange(expense.date, startDate, endDate),
+  );
 
   // مصروفات الموظف الحالي
   const myExpenses = filteredExpenses
@@ -701,18 +936,84 @@ export default function AdminDashboard() {
   // إجمالي مصروفات المركز (للمدير)
   const totalExpenses = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
 
+  const patientsWithPaymentsInRange = patientsList.filter((patient) =>
+    Array.isArray(patient.paymentTransactions)
+      ? patient.paymentTransactions.some((transaction) =>
+          isDateWithinRange(transaction.date, startDate, endDate),
+        )
+      : isDateWithinRange(patient.date, startDate, endDate),
+  );
+  const myPatientsWithPayments =
+    role === "admin"
+      ? patientsWithPaymentsInRange
+      : patientsWithPaymentsInRange.filter(
+          (patient) => patient.addedBy === userName,
+        );
+  const employeeExpenses =
+    role === "admin"
+      ? filteredExpenses
+      : filteredExpenses.filter((expense) => expense.addedBy === userName);
+  const employeeBreakdowns = buildEmployeeBreakdowns(
+    myPatientsForRevenue,
+    myPatientsWithPayments,
+    employeeExpenses,
+    t("dashboard.unknown"),
+    startDate,
+    endDate,
+  );
+  const visibleEmployeeBreakdowns = selectedEmployeeName
+    ? employeeBreakdowns.filter(
+        (employee) => employee.name === selectedEmployeeName,
+      )
+    : employeeBreakdowns;
+  const clinicPaymentTotals = emptyPaymentMethodTotals();
+  for (const patient of myPatientsWithPayments) {
+    const patientTotals = getPatientPaymentMethodTotals(
+      patient,
+      startDate,
+      endDate,
+    );
+    for (const method of Object.keys(patientTotals) as PaymentMethodKey[]) {
+      clinicPaymentTotals[method] += patientTotals[method];
+    }
+  }
+  for (const method of Object.keys(clinicPaymentTotals) as PaymentMethodKey[]) {
+    clinicPaymentTotals[method] =
+      Math.round(clinicPaymentTotals[method] * 100) / 100;
+  }
+  const totalCollected = Object.values(clinicPaymentTotals).reduce(
+    (sum, amount) => sum + amount,
+    0,
+  );
+  const expensesForView = role === "admin" ? totalExpenses : myExpenses;
+  const grandTotal = Math.round((totalCollected - expensesForView) * 100) / 100;
+
   // تحديد الأرقام بناءً على الصلاحية
   const displayRevenue = role === "admin" ? totalRevenue : myRevenue;
   const displayExpenses = role === "admin" ? totalExpenses : myExpenses;
   const displayNetProfit = displayRevenue - displayExpenses;
 
-  const visibleExpenses = role === "admin"
-    ? filteredExpenses
-    : filteredExpenses.filter((e) => e.addedBy === userName);
+  const visibleExpenses =
+    role === "admin"
+      ? selectedEmployeeName
+        ? filteredExpenses.filter(
+            (expense) =>
+              (expense.addedBy?.trim() || t("dashboard.unknown")) ===
+              selectedEmployeeName,
+          )
+        : filteredExpenses
+      : filteredExpenses.filter((expense) => expense.addedBy === userName);
   const exportableExpenses =
     role === "admin"
       ? expenses
       : expenses.filter((expense) => expense.addedBy === userName);
+  const paymentMethodLabels: Record<PaymentMethodKey, string> = {
+    cash: t("admin.paymentCash"),
+    visa: t("admin.paymentCard"),
+    wallet: t("admin.paymentWallet"),
+    instapay: t("admin.paymentInstapay"),
+    bankTransfer: t("dashboard.bankTransfer"),
+  };
   const displayExpenseType = (type: string) => {
     if (language === "ar") return type;
     const labels: Record<string, string> = {
@@ -772,7 +1073,7 @@ export default function AdminDashboard() {
         )}
 
         {/* فلتر البحث بالتاريخ */}
-        <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm flex flex-wrap gap-4 items-center print:hidden">
+        <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm flex flex-wrap gap-4 items-end print:hidden">
           <div>
             <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">{t("admin.fromDate")}</label>
             <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="border p-2 rounded-lg dark:bg-gray-700 dark:text-white dark:border-gray-600" />
@@ -781,6 +1082,25 @@ export default function AdminDashboard() {
             <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">{t("admin.toDate")}</label>
             <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border p-2 rounded-lg dark:bg-gray-700 dark:text-white dark:border-gray-600" />
           </div>
+          {role === "admin" && (
+            <div className="min-w-52">
+              <label className="mb-1 block text-sm font-bold text-gray-700 dark:text-gray-300">
+                {t("admin.employeeFilter")}
+              </label>
+              <select
+                value={selectedEmployeeName}
+                onChange={(event) => setSelectedEmployeeName(event.target.value)}
+                className="w-full rounded-lg border p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              >
+                <option value="">{t("admin.allEmployees")}</option>
+                {employeeBreakdowns.map((employee) => (
+                  <option key={employee.name} value={employee.name}>
+                    {employee.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <section className="rounded-xl bg-white p-6 shadow-md dark:bg-gray-800">
@@ -845,91 +1165,297 @@ export default function AdminDashboard() {
             {t("admin.employeeBreakdown")}
           </h2>
           <div className="space-y-3">
-            {employeeBreakdowns.map((employee) => (
-              <details
-                key={employee.name}
-                className="group rounded-xl border border-gray-200 dark:border-gray-700"
-              >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl p-4 hover:bg-gray-50 dark:hover:bg-gray-700">
-                  <span className="font-bold text-gray-900 dark:text-gray-100">
-                    {employee.name}
-                  </span>
-                  <span className="font-bold text-green-700 dark:text-green-400">
-                    {t("admin.totalRevenue")}: {employee.total}{" "}
-                    {t("common.currency")}
-                  </span>
-                </summary>
-                <div className="space-y-4 border-t border-gray-200 p-4 dark:border-gray-700">
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {categoryIds.map((category) => (
-                      <div
-                        key={category}
-                        className="flex items-center justify-between rounded-lg bg-gray-50 p-3 dark:bg-gray-900"
-                      >
-                        <span className="text-sm text-gray-700 dark:text-gray-300">
-                          {revenueCategoryLabels[category]}
-                        </span>
-                        <span className="font-semibold text-gray-900 dark:text-gray-100">
-                          {employee.categoryTotals[category]}{" "}
-                          {t("common.currency")}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[680px] text-start">
-                      <thead>
-                        <tr className="bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-white">
-                          <th className="p-3">{t("admin.category")}</th>
-                          <th className="p-3">{t("admin.doctorService")}</th>
-                          <th className="p-3">{t("dashboard.quantity")}</th>
-                          <th className="p-3">{t("dashboard.unitPrice")}</th>
-                          <th className="p-3">{t("dashboard.totalPrice")}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {employee.items.map((item, index) => (
-                          <tr
-                            key={`${employee.name}-${item.category}-${item.name}-${index}`}
-                            className="border-t border-gray-200 dark:border-gray-700"
+            {visibleEmployeeBreakdowns.map((employee) => {
+              const metrics = [
+                {
+                  label: paymentMethodLabels.cash,
+                  value: employee.paymentTotals.cash,
+                },
+                {
+                  label: paymentMethodLabels.visa,
+                  value: employee.paymentTotals.visa,
+                },
+                {
+                  label: paymentMethodLabels.wallet,
+                  value: employee.paymentTotals.wallet,
+                },
+                {
+                  label: paymentMethodLabels.instapay,
+                  value: employee.paymentTotals.instapay,
+                },
+                {
+                  label: paymentMethodLabels.bankTransfer,
+                  value: employee.paymentTotals.bankTransfer,
+                },
+                {
+                  label: t("dashboard.categoryServices"),
+                  value: employee.categoryTotals.service,
+                },
+                {
+                  label: t("dashboard.categoryConsultations"),
+                  value: employee.categoryTotals.consultation,
+                },
+                {
+                  label: t("admin.totalExpenses"),
+                  value: employee.expenses,
+                },
+                {
+                  label: t("dashboard.discount"),
+                  value: employee.discounts,
+                },
+                {
+                  label: t("dashboard.debtStatus"),
+                  value: employee.debts,
+                },
+                {
+                  label: t("dashboard.creditStatus"),
+                  value: employee.credits,
+                },
+              ];
+              const patientRecords = [...employee.patients].sort((a, b) =>
+                normalizeDate(b.date).localeCompare(normalizeDate(a.date)),
+              );
+
+              return (
+                <details
+                  key={employee.name}
+                  className="group rounded-xl border border-gray-200 dark:border-gray-700"
+                >
+                  <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-xl p-4 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    <span className="font-bold text-gray-900 dark:text-gray-100">
+                      {employee.name}
+                    </span>
+                    <span className="font-bold text-green-700 dark:text-green-400">
+                      {t("admin.totalRevenue")}: {employee.total}{" "}
+                      {t("common.currency")}
+                    </span>
+                  </summary>
+                  <div className="space-y-5 border-t border-gray-200 p-4 dark:border-gray-700">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                      {metrics.map((metric) => (
+                        <div
+                          key={metric.label}
+                          className="rounded-lg bg-gray-50 p-3 dark:bg-gray-900"
+                        >
+                          <p className="text-xs text-gray-600 dark:text-gray-400">
+                            {metric.label}
+                          </p>
+                          <p className="mt-1 font-bold text-gray-900 dark:text-gray-100">
+                            {metric.value} {t("common.currency")}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      {categoryIds
+                        .filter(
+                          (category) =>
+                            category !== "service" &&
+                            category !== "consultation",
+                        )
+                        .map((category) => (
+                          <div
+                            key={category}
+                            className="flex items-center justify-between rounded-lg bg-gray-50 p-3 dark:bg-gray-900"
                           >
-                            <td className="p-3 text-sm">
-                              {revenueCategoryLabels[item.category]}
-                            </td>
-                            <td className="p-3">
-                              <div>{item.name}</div>
-                              {item.doctorName && (
-                                <div className="text-xs text-gray-500 dark:text-gray-400">
-                                  {item.doctorName}
-                                </div>
-                              )}
-                            </td>
-                            <td className="p-3">{item.quantity}</td>
-                            <td className="p-3">
-                              {item.unitPrice} {t("common.currency")}
-                            </td>
-                            <td className="p-3 font-semibold">
-                              {item.total} {t("common.currency")}
-                            </td>
-                          </tr>
+                            <span className="text-sm text-gray-700 dark:text-gray-300">
+                              {revenueCategoryLabels[category]}
+                            </span>
+                            <span className="font-semibold text-gray-900 dark:text-gray-100">
+                              {employee.categoryTotals[category]}{" "}
+                              {t("common.currency")}
+                            </span>
+                          </div>
                         ))}
-                        {employee.items.length === 0 && (
-                          <tr>
-                            <td
-                              colSpan={5}
-                              className="p-4 text-center text-gray-500"
+                    </div>
+
+                    <section>
+                      <h3 className="mb-3 font-bold text-gray-900 dark:text-gray-100">
+                        {t("admin.employeeDailyDetails")}
+                      </h3>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {patientRecords.map((patient) => {
+                          const financials =
+                            getPatientFinancialSummary(patient);
+                          const paymentTotals =
+                            getPatientPaymentMethodTotals(
+                              patient,
+                              startDate,
+                              endDate,
+                            );
+                          const paymentMethods = (
+                            Object.keys(paymentTotals) as PaymentMethodKey[]
+                          )
+                            .filter(
+                              (method) =>
+                                Math.abs(paymentTotals[method]) > 0,
+                            )
+                            .map(
+                              (method) =>
+                                `${paymentMethodLabels[method]}: ${paymentTotals[method]} ${t("common.currency")}`,
+                            )
+                            .join(language === "ar" ? "، " : ", ");
+                          const invoiceItems = Array.isArray(patient.items)
+                            ? patient.items
+                            : Array.isArray(patient.invoiceItems)
+                              ? patient.invoiceItems
+                              : [];
+                          const itemNames = invoiceItems
+                            .map((item) => item.name?.trim())
+                            .filter((name): name is string => Boolean(name));
+                          const balanceLabel =
+                            financials.remaining > 0
+                              ? t("dashboard.debtStatus")
+                              : financials.remaining < 0
+                                ? t("dashboard.creditStatus")
+                                : t("dashboard.paidStatus");
+
+                          return (
+                            <article
+                              key={patient.id}
+                              className="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700"
                             >
-                              {t("admin.noRevenue")}
-                            </td>
-                          </tr>
+                              <div className="flex flex-wrap justify-between gap-2">
+                                <h4 className="font-bold text-gray-900 dark:text-gray-100">
+                                  {patient.name}
+                                </h4>
+                                <span className="text-sm text-gray-600 dark:text-gray-400">
+                                  {patient.date} {patient.time}
+                                </span>
+                              </div>
+                              <p className="text-sm text-gray-700 dark:text-gray-300">
+                                {itemNames.length > 0
+                                  ? itemNames.join("، ")
+                                  : patient.service}
+                              </p>
+                              {patient.doctorName && (
+                                <p className="text-sm text-gray-600 dark:text-gray-400">
+                                  {t("admin.doctorName")}: {patient.doctorName}
+                                </p>
+                              )}
+                              <p className="text-sm text-gray-700 dark:text-gray-300">
+                                {t("admin.paymentMethod")}:{" "}
+                                {paymentMethods || t("admin.noCollections")}
+                              </p>
+                              <div className="grid grid-cols-2 gap-2 text-sm">
+                                <p>
+                                  {t("admin.caseTotal")}:{" "}
+                                  {financials.total} {t("common.currency")}
+                                </p>
+                                <p>
+                                  {t("dashboard.paidAmount")}:{" "}
+                                  {financials.paid} {t("common.currency")}
+                                </p>
+                                <p>
+                                  {t("dashboard.discount")}:{" "}
+                                  {financials.discount} {t("common.currency")}
+                                </p>
+                                <p>
+                                  {balanceLabel}:{" "}
+                                  {Math.abs(financials.remaining)}{" "}
+                                  {t("common.currency")}
+                                </p>
+                              </div>
+                            </article>
+                          );
+                        })}
+                        {patientRecords.length === 0 && (
+                          <p className="text-sm text-gray-500">
+                            {t("admin.noRevenue")}
+                          </p>
                         )}
-                      </tbody>
-                    </table>
+                      </div>
+                    </section>
+
+                    <section>
+                      <h3 className="mb-3 font-bold text-gray-900 dark:text-gray-100">
+                        {t("admin.expenseLog")}
+                      </h3>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {employee.expenseItems.map((expense) => {
+                          const method = getPaymentMethodKey(
+                            expense.paymentMethod,
+                          );
+                          return (
+                            <div
+                              key={expense.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-red-50 p-3 text-sm dark:bg-red-950/30"
+                            >
+                              <span className="text-gray-800 dark:text-gray-200">
+                                {expense.date} · {expense.name}
+                                {expense.paymentMethod && (
+                                  <> · {method ? paymentMethodLabels[method] : expense.paymentMethod}</>
+                                )}
+                              </span>
+                              <span className="font-bold text-red-700 dark:text-red-300">
+                                {expense.amount} {t("common.currency")}
+                              </span>
+                            </div>
+                          );
+                        })}
+                        {employee.expenseItems.length === 0 && (
+                          <p className="text-sm text-gray-500">
+                            {t("admin.noExpenses")}
+                          </p>
+                        )}
+                      </div>
+                    </section>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[680px] text-start">
+                        <thead>
+                          <tr className="bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-white">
+                            <th className="p-3">{t("admin.category")}</th>
+                            <th className="p-3">{t("admin.doctorService")}</th>
+                            <th className="p-3">{t("dashboard.quantity")}</th>
+                            <th className="p-3">{t("dashboard.unitPrice")}</th>
+                            <th className="p-3">{t("dashboard.totalPrice")}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {employee.items.map((item, index) => (
+                            <tr
+                              key={`${employee.name}-${item.category}-${item.name}-${index}`}
+                              className="border-t border-gray-200 dark:border-gray-700"
+                            >
+                              <td className="p-3 text-sm">
+                                {revenueCategoryLabels[item.category]}
+                              </td>
+                              <td className="p-3">
+                                <div>{item.name}</div>
+                                {item.doctorName && (
+                                  <div className="text-xs text-gray-500 dark:text-gray-400">
+                                    {item.doctorName}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="p-3">{item.quantity}</td>
+                              <td className="p-3">
+                                {item.unitPrice} {t("common.currency")}
+                              </td>
+                              <td className="p-3 font-semibold">
+                                {item.total} {t("common.currency")}
+                              </td>
+                            </tr>
+                          ))}
+                          {employee.items.length === 0 && (
+                            <tr>
+                              <td
+                                colSpan={5}
+                                className="p-4 text-center text-gray-500"
+                              >
+                                {t("admin.noRevenue")}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                </div>
-              </details>
-            ))}
-            {employeeBreakdowns.length === 0 && (
+                </details>
+              );
+            })}
+            {visibleEmployeeBreakdowns.length === 0 && (
               <p className="p-4 text-center text-gray-500">
                 {t("admin.noEmployeeBreakdown")}
               </p>
@@ -1016,39 +1542,51 @@ export default function AdminDashboard() {
         </div>
 
 
-                {/* جدول إيرادات المركز حسب وسيلة الدفع */}
+        {/* تحصيلات المركز حسب وسيلة الدفع */}
         <div className="bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md mb-6">
           <h2 className="text-xl font-bold mb-4 text-orange-600 dark:text-orange-400">
             {role === "admin" ? t("admin.centerCollections") : t("admin.myCollections")}
           </h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-start">
-              <thead>
-                <tr className="bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-white">
-                  <th className="p-3 border-b dark:border-gray-600">{t("admin.paymentMethod")}</th>
-                  <th className="p-3 border-b dark:border-gray-600">{t("admin.totalAmount")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.entries(
-                  myPatientsForRevenue.reduce((acc, p) => {
-          const method = p.paymentMethod || "كاش"; // افتراضي كاش للبيانات القديمة
-                    acc[method] = (acc[method] || 0) + Number(p.price);
-                    return acc;
-                  }, {} as { [key: string]: number })
-                ).map(([method, amount], idx) => (
-                  <tr key={idx} className="hover:bg-gray-50 dark:hover:bg-gray-700">
-                    <td className="p-3 border-b dark:border-gray-600 font-bold dark:text-gray-200">{method === "كاش" ? t("admin.paymentCash") : method === "فيزا" ? t("admin.paymentCard") : method === "انستاباي" ? t("admin.paymentInstapay") : method === "محفظة إلكترونية" ? t("admin.paymentWallet") : method}</td>
-                    <td className="p-3 border-b dark:border-gray-600 text-blue-600 dark:text-blue-400 font-bold">{amount} {t("common.currency")}</td>
-                  </tr>
-                ))}
-                {myPatientsForRevenue.length === 0 && (
-                  <tr>
-                    <td colSpan={2} className="text-center p-4 text-gray-500">{t("admin.noCollections")}</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {(Object.keys(clinicPaymentTotals) as PaymentMethodKey[]).map(
+              (method) => (
+                <div
+                  key={method}
+                  className="rounded-lg bg-blue-50 p-4 dark:bg-blue-950/30"
+                >
+                  <p className="text-sm text-blue-800 dark:text-blue-200">
+                    {paymentMethodLabels[method]}
+                  </p>
+                  <p className="mt-1 text-lg font-bold text-blue-950 dark:text-blue-100">
+                    {clinicPaymentTotals[method]} {t("common.currency")}
+                  </p>
+                </div>
+              ),
+            )}
+            <div className="rounded-lg bg-green-50 p-4 dark:bg-green-950/30">
+              <p className="text-sm text-green-800 dark:text-green-200">
+                {t("admin.totalCollected")}
+              </p>
+              <p className="mt-1 text-lg font-bold text-green-950 dark:text-green-100">
+                {totalCollected} {t("common.currency")}
+              </p>
+            </div>
+            <div className="rounded-lg bg-red-50 p-4 dark:bg-red-950/30">
+              <p className="text-sm text-red-800 dark:text-red-200">
+                {t("admin.totalExpenses")}
+              </p>
+              <p className="mt-1 text-lg font-bold text-red-950 dark:text-red-100">
+                {expensesForView} {t("common.currency")}
+              </p>
+            </div>
+            <div className="rounded-lg bg-purple-50 p-4 dark:bg-purple-950/30">
+              <p className="text-sm text-purple-800 dark:text-purple-200">
+                {t("admin.grandTotal")}
+              </p>
+              <p className="mt-1 text-lg font-bold text-purple-950 dark:text-purple-100">
+                {grandTotal} {t("common.currency")}
+              </p>
+            </div>
           </div>
         </div>
 
