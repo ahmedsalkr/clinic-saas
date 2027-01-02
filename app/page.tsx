@@ -431,6 +431,9 @@ export default function Home() {
   const [doctorSuggestionsOpen, setDoctorSuggestionsOpen] = useState<
     Record<"consultation" | "emergency", boolean>
   >({ consultation: false, emergency: false });
+  const doctorPickerRefs = useRef<
+    Record<"consultation" | "emergency", HTMLDivElement | null>
+  >({ consultation: null, emergency: null });
   const [activeDoctorSuggestionIndex, setActiveDoctorSuggestionIndex] =
     useState<Record<"consultation" | "emergency", number>>({
       consultation: -1,
@@ -480,6 +483,44 @@ export default function Home() {
   const [settlementPatientId, setSettlementPatientId] = useState("");
   const [settlementAmountInput, setSettlementAmountInput] = useState("");
   const [settlementMethod, setSettlementMethod] = useState("كاش");
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      setDoctorSuggestionsOpen((current) => {
+        const next = { ...current };
+        for (const category of ["consultation", "emergency"] as const) {
+          if (
+            next[category] &&
+            !doctorPickerRefs.current[category]?.contains(target)
+          ) {
+            next[category] = false;
+          }
+        }
+        return next;
+      });
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setDoctorSuggestionsOpen((current) =>
+        current.consultation || current.emergency
+          ? { consultation: false, emergency: false }
+          : current,
+      );
+      setActiveDoctorSuggestionIndex({
+        consultation: -1,
+        emergency: -1,
+      });
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -1877,8 +1918,7 @@ export default function Home() {
                     );
                     const suggestionsAreVisible =
                       doctorCategory !== null &&
-                      doctorSuggestionsOpen[doctorCategory] &&
-                      normalizedDoctorSearch.length > 0;
+                      doctorSuggestionsOpen[doctorCategory];
                     const activeSuggestionIndex = doctorCategory
                       ? activeDoctorSuggestionIndex[doctorCategory]
                       : 0;
@@ -2039,7 +2079,16 @@ export default function Home() {
                                 >
                                   {t("dashboard.searchDoctor")}
                                 </label>
-                                <div className="relative">
+                                <div
+                                  ref={(element) => {
+                                    if (doctorCategory) {
+                                      doctorPickerRefs.current[doctorCategory] =
+                                        element;
+                                    }
+                                  }}
+                                  className="relative"
+                                >
+                                  <div className="flex gap-2">
                                   <input
                                     id={`category-search-${category}`}
                                     type="search"
@@ -2109,7 +2158,8 @@ export default function Home() {
                                       }
                                       if (
                                         event.key === "Enter" &&
-                                        normalizedDoctorSearch.length > 0
+                                        (suggestionsAreVisible ||
+                                          normalizedDoctorSearch.length > 0)
                                       ) {
                                         event.preventDefault();
                                         if (
@@ -2129,7 +2179,6 @@ export default function Home() {
                                       if (
                                         (event.key === "ArrowDown" ||
                                           event.key === "ArrowUp") &&
-                                        normalizedDoctorSearch.length > 0 &&
                                         filteredCategoryDoctors.length > 0
                                       ) {
                                         event.preventDefault();
@@ -2162,11 +2211,67 @@ export default function Home() {
                                         );
                                       }
                                     }}
-                                    className="w-full rounded-lg border border-gray-300 p-2 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
+                                    className="min-w-0 flex-1 rounded-lg border border-gray-300 p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400"
                                     placeholder={t(
                                       "dashboard.searchDoctorPlaceholder",
                                     )}
                                   />
+                                    <button
+                                      type="button"
+                                      aria-label={t(
+                                        "dashboard.showDoctorsList",
+                                      )}
+                                      aria-haspopup="listbox"
+                                      aria-expanded={suggestionsAreVisible}
+                                      aria-controls={`doctor-suggestions-${category}`}
+                                      onClick={() => {
+                                        if (!doctorCategory) return;
+                                        const shouldOpen =
+                                          !doctorSuggestionsOpen[doctorCategory];
+                                        setDoctorSuggestionsOpen((current) => ({
+                                          ...current,
+                                          [doctorCategory]: shouldOpen,
+                                        }));
+                                        setActiveDoctorSuggestionIndex(
+                                          (current) => ({
+                                            ...current,
+                                            [doctorCategory]: -1,
+                                          }),
+                                        );
+                                        if (shouldOpen) {
+                                          window.requestAnimationFrame(() => {
+                                            doctorPickerRefs.current[
+                                              doctorCategory
+                                            ]
+                                              ?.querySelector<HTMLInputElement>(
+                                                '[role="combobox"]',
+                                              )
+                                              ?.focus();
+                                          });
+                                        }
+                                      }}
+                                      className="rounded-lg border border-gray-300 bg-gray-100 px-3 text-gray-700 hover:bg-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
+                                    >
+                                      <svg
+                                        aria-hidden="true"
+                                        viewBox="0 0 20 20"
+                                        fill="none"
+                                        className={`h-5 w-5 transition-transform ${
+                                          suggestionsAreVisible
+                                            ? "rotate-180"
+                                            : ""
+                                        }`}
+                                      >
+                                        <path
+                                          d="m5 7.5 5 5 5-5"
+                                          stroke="currentColor"
+                                          strokeWidth="1.8"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                        />
+                                      </svg>
+                                    </button>
+                                  </div>
                                   {suggestionsAreVisible && (
                                     <div
                                       id={`doctor-suggestions-${category}`}

@@ -148,6 +148,7 @@
   "dashboard.searchCatalog": "ابحث في الأصناف",
   "dashboard.searchDoctor": "ابحث عن طبيب",
   "dashboard.searchDoctorPlaceholder": "ابحث عن طبيب...",
+  "dashboard.showDoctorsList": "عرض قائمة الأطباء",
   "dashboard.noMatchingDoctors": "لا يوجد أطباء مطابقون",
   "dashboard.selectedDoctor": "الطبيب المختار",
   "dashboard.room": "الغرفة",
