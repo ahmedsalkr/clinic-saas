@@ -21,6 +21,8 @@ interface Doctor {
   specialty: string;
   phone: string;
   price: number;
+  consultationPrice?: number;
+  examinationPrice?: number;
   room: string;
   is_emergency?: boolean;
 }
@@ -70,7 +72,8 @@ export default function DoctorsPage() {
   const [name, setName] = useState("");
   const [specialty, setSpecialty] = useState("باطنة عامة");
   const [phone, setPhone] = useState("");
-  const [price, setPrice] = useState("");
+  const [consultationPrice, setConsultationPrice] = useState("");
+  const [examinationPrice, setExaminationPrice] = useState("");
   const [isEmergency, setIsEmergency] = useState(false);
 
   // تحميل قائمة الأطباء عند فتح الصفحة
@@ -107,7 +110,8 @@ export default function DoctorsPage() {
     setName("");
     setSpecialty("باطنة عامة");
     setPhone("");
-    setPrice("");
+    setConsultationPrice("");
+    setExaminationPrice("");
     setRoom("");
     setIsEmergency(false);
     setEditingDoctorId(null);
@@ -116,7 +120,17 @@ export default function DoctorsPage() {
   const handleSaveDoctor = (e: React.FormEvent) => {
     e.preventDefault();
     if (userRole !== "admin") return;
-    if (!name || !price) {
+    const parsedConsultationPrice = Number(consultationPrice);
+    const parsedExaminationPrice = Number(examinationPrice);
+    if (
+      !name.trim() ||
+      consultationPrice.trim() === "" ||
+      examinationPrice.trim() === "" ||
+      !Number.isFinite(parsedConsultationPrice) ||
+      parsedConsultationPrice < 0 ||
+      !Number.isFinite(parsedExaminationPrice) ||
+      parsedExaminationPrice < 0
+    ) {
       alert(t("doctors.required"));
       return;
     }
@@ -126,7 +140,9 @@ export default function DoctorsPage() {
       name,
       specialty,
       phone,
-      price: Number(price),
+      price: parsedExaminationPrice,
+      consultationPrice: parsedConsultationPrice,
+      examinationPrice: parsedExaminationPrice,
       room,
       is_emergency: isEmergency,
     };
@@ -147,7 +163,10 @@ export default function DoctorsPage() {
     setName(doctor.name);
     setSpecialty(doctor.specialty);
     setPhone(doctor.phone);
-    setPrice(String(doctor.price));
+    setConsultationPrice(
+      String(doctor.consultationPrice ?? doctor.price),
+    );
+    setExaminationPrice(String(doctor.examinationPrice ?? doctor.price));
     setRoom(doctor.room);
     setIsEmergency(Boolean(doctor.is_emergency));
   };
@@ -314,8 +333,26 @@ export default function DoctorsPage() {
                 </label>
                 <input
                   type="number"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
+                  min="0"
+                  step="0.01"
+                  required
+                  value={consultationPrice}
+                  onChange={(e) => setConsultationPrice(e.target.value)}
+                  className="w-full border rounded-lg p-2"
+                  placeholder={t("doctors.pricePlaceholder")}
+                />
+              </div>
+              <div>
+                <label className="block text-gray-700 font-semibold mb-1">
+                  {t("doctors.examinationPrice")}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={examinationPrice}
+                  onChange={(e) => setExaminationPrice(e.target.value)}
                   className="w-full border rounded-lg p-2"
                   placeholder={t("doctors.pricePlaceholder")}
                 />
@@ -369,7 +406,8 @@ export default function DoctorsPage() {
                     <th className="p-3 border-b">{t("doctors.nameColumn")}</th>
                     <th className="p-3 border-b">{t("doctors.specialtyColumn")}</th>
                     <th className="p-3 border-b">{t("doctors.roomColumn")}</th>
-                    <th className="p-3 border-b">{t("doctors.priceColumn")}</th>
+                    <th className="p-3 border-b">{t("doctors.consultationPrice")}</th>
+                    <th className="p-3 border-b">{t("doctors.examinationPrice")}</th>
                     <th className="p-3 border-b">{t("doctors.emergencyColumn")}</th>
                     <th className="p-3 border-b">{t("doctors.actionsColumn")}</th>
                   </tr>
@@ -385,7 +423,10 @@ export default function DoctorsPage() {
                       </td>
                       <td className="p-3 text-gray-600">{doc.room}</td>
                       <td className="p-3 font-bold text-green-600">
-                        {doc.price} ج.م
+                        {doc.consultationPrice ?? doc.price} ج.م
+                      </td>
+                      <td className="p-3 font-bold text-green-600">
+                        {doc.examinationPrice ?? doc.price} ج.م
                       </td>
                       <td className="p-3">
                         {doc.is_emergency ? t("doctors.emergencyYes") : t("doctors.emergencyNo")}
@@ -419,7 +460,7 @@ export default function DoctorsPage() {
                   ))}
                   {doctors.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="text-center p-4 text-gray-500">
+                      <td colSpan={7} className="text-center p-4 text-gray-500">
                         {t("doctors.noDoctors")}
                       </td>
                     </tr>

@@ -59,6 +59,7 @@ interface InvoiceItem {
   name: string;
   unitPrice: number;
   defaultUnitPrice?: number;
+  consultationType?: "consultation" | "examination";
   quantity: number;
   isCustom: boolean;
   doctorName?: string;
@@ -83,6 +84,7 @@ interface PaymentTransaction {
 }
 
 type PaymentMode = "cash" | "electronic" | "split";
+type ConsultationType = "consultation" | "examination";
 
 interface Patient {
   id: string;
@@ -112,6 +114,8 @@ interface Patient {
   remainingBalance?: number;
   invoiceSerial?: string;
   paymentTransactions?: PaymentTransaction[];
+  archivedAt?: string;
+  archivedBy?: string;
 }
 
 interface Doctor {
@@ -120,6 +124,8 @@ interface Doctor {
   specialty: string;
   phone: string;
   price: number;
+  consultationPrice?: number;
+  examinationPrice?: number;
   room: string;
   is_emergency?: boolean;
 }
@@ -448,6 +454,8 @@ export default function Home() {
   const [selectedDoctorIds, setSelectedDoctorIds] = useState<
     Record<"consultation" | "emergency", string>
   >({ consultation: "", emergency: "" });
+  const [consultationType, setConsultationType] =
+    useState<ConsultationType>("examination");
   const [referringDoctorIds, setReferringDoctorIds] = useState<
     Record<ClinicServiceType, string>
   >({ lab: "", radiology: "", service: "", supply: "" });
@@ -470,6 +478,8 @@ export default function Home() {
   const [searchTerm, setSearchTerm] = useState("");
   const [doctorFilterId, setDoctorFilterId] = useState("");
   const [employeeFilterName, setEmployeeFilterName] = useState("");
+  const [showArchivedDailyRecords, setShowArchivedDailyRecords] =
+    useState(false);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
   const [serviceCatalogError, setServiceCatalogError] = useState("");
@@ -940,6 +950,7 @@ export default function Home() {
       setDoctorSuggestionsOpen({ consultation: false, emergency: false });
       setActiveDoctorSuggestionIndex({ consultation: -1, emergency: -1 });
       setSelectedDoctorIds({ consultation: "", emergency: "" });
+      setConsultationType("examination");
       setReferringDoctorIds({
         lab: "",
         radiology: "",
@@ -1258,6 +1269,60 @@ export default function Home() {
     }
   };
 
+  const resetDailyLog = () => {
+    const employeeName =
+      userRole === "admin"
+        ? employeeFilterName
+        : userRole === "employee"
+          ? displayName
+          : "";
+    if (!employeeName) {
+      alert(t("dashboard.selectEmployeeToReset"));
+      return;
+    }
+
+    if (!window.confirm(t("dashboard.resetDailyLogConfirm"))) return;
+
+    const currentDate = getLocalDateString();
+    const archivedAt = new Date().toISOString();
+    let archivedCount = 0;
+    const updatedPatients = patientsList.map((patient): Patient => {
+      if (
+        patient.date !== currentDate ||
+        patient.addedBy !== employeeName ||
+        patient.archivedAt
+      ) {
+        return patient;
+      }
+      archivedCount += 1;
+      return {
+        ...patient,
+        archivedAt,
+        archivedBy: displayName,
+      };
+    });
+
+    if (archivedCount === 0) {
+      alert(t("dashboard.noDailyRecordsToArchive"));
+      return;
+    }
+
+    try {
+      persistPatientUpdates(updatedPatients);
+      setTodayDate(currentDate);
+      setShowArchivedDailyRecords(false);
+      alert(
+        t("dashboard.dailyLogArchived").replace(
+          "{count}",
+          String(archivedCount),
+        ),
+      );
+    } catch (error) {
+      console.error("Unable to archive the employee daily log.", error);
+      alert(t("dashboard.savePatientError"));
+    }
+  };
+
   // دالة اختيار مريض سابق
   const selectPreviousPatient = (p: Patient) => {
     setPatientName(p.name);
@@ -1293,6 +1358,7 @@ export default function Home() {
     ),
   ).sort((a, b) => a.localeCompare(b, language));
   const visibleDailyLogPatients = patientsList.filter((patient) => {
+    if (!showArchivedDailyRecords && patient.archivedAt) return false;
     if (userRole === "employee") return patient.addedBy === displayName;
     if (userRole === "admin" && employeeFilterName) {
       return patient.addedBy === employeeFilterName;
@@ -1737,19 +1803,36 @@ export default function Home() {
                     const selectedDoctor = categoryDoctors.find(
                       (doctor) => doctor.id === selectedDoctorId,
                     );
+                    const selectedDoctorPrice =
+                      selectedDoctor && doctorCategory
+                        ? doctorCategory === "consultation" &&
+                          consultationType === "consultation"
+                          ? selectedDoctor.consultationPrice ??
+                            selectedDoctor.price
+                          : selectedDoctor.examinationPrice ??
+                            selectedDoctor.price
+                        : 0;
                     const pendingDoctorItem: InvoiceItem | null =
                       selectedDoctor && doctorCategory
                         ? {
                             id: `pending-doctor-${selectedDoctor.id}`,
                             category: doctorCategory,
                             masterId: null,
-                            name: `${t(
-                              doctorCategory === "emergency"
-                                ? "dashboard.categoryEmergency"
-                                : "dashboard.consultation",
-                            )} - ${selectedDoctor.name}`,
-                            unitPrice: selectedDoctor.price,
-                            defaultUnitPrice: selectedDoctor.price,
+                            name: `${
+                              doctorCategory === "consultation"
+                                ? t(
+                                    consultationType === "consultation"
+                                      ? "dashboard.consultationOption"
+                                      : "dashboard.examinationOption",
+                                  )
+                                : t("dashboard.categoryEmergency")
+                            } - ${selectedDoctor.name}`,
+                            unitPrice: selectedDoctorPrice,
+                            defaultUnitPrice: selectedDoctorPrice,
+                            consultationType:
+                              doctorCategory === "consultation"
+                                ? consultationType
+                                : undefined,
                             quantity: 1,
                             isCustom: false,
                             doctorName: selectedDoctor.name,
@@ -1898,6 +1981,31 @@ export default function Home() {
                             id={`category-panel-${category}`}
                             className={`space-y-3 border-t ${categoryStyle.border} p-3 sm:p-4`}
                           >
+                            {category === "consultation" && (
+                              <label
+                                htmlFor="consultation-type"
+                                className="block font-semibold text-gray-700"
+                              >
+                                {t("dashboard.consultationType")}
+                                <select
+                                  id="consultation-type"
+                                  value={consultationType}
+                                  onChange={(event) =>
+                                    setConsultationType(
+                                      event.target.value as ConsultationType,
+                                    )
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                                >
+                                  <option value="consultation">
+                                    {t("dashboard.consultationOption")}
+                                  </option>
+                                  <option value="examination">
+                                    {t("dashboard.examinationOption")}
+                                  </option>
+                                </select>
+                              </label>
+                            )}
                             {(category === "consultation" ||
                               category === "emergency") && (
                               <div className="space-y-2">
@@ -2070,7 +2178,13 @@ export default function Home() {
                                                   {doctor.specialty} ·{" "}
                                                   {t("dashboard.room")}:{" "}
                                                   {doctor.room || "-"} ·{" "}
-                                                  {doctor.price}{" "}
+                                                  {category === "consultation" &&
+                                                  consultationType ===
+                                                    "consultation"
+                                                    ? doctor.consultationPrice ??
+                                                      doctor.price
+                                                    : doctor.examinationPrice ??
+                                                      doctor.price}{" "}
                                                   {t("common.currency")}
                                                 </span>
                                               </button>
@@ -2095,7 +2209,7 @@ export default function Home() {
                                   >
                                     {t("dashboard.selectedDoctor")}:{" "}
                                     {selectedDoctor.name} (
-                                    {selectedDoctor.price}{" "}
+                                    {selectedDoctorPrice}{" "}
                                     {t("common.currency")})
                                   </p>
                                 ) : (
@@ -2802,15 +2916,26 @@ export default function Home() {
         {/* تبويب اليومية */}
         {activeTab === "list" && (
           <div className="bg-white p-6 rounded-xl shadow-xl w-full max-w-4xl">
-            <div className="flex justify-between items-center mb-6">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-2xl font-bold text-gray-800">{t("dashboard.dailyLog")}</h2>
-
-              {/* عرض الإيرادات للمدير فقط */}
-              {userRole === "admin" && todayDate && (
-                  <div className="bg-green-100 text-green-800 px-4 py-2 rounded-lg font-bold">
-                    {t("dashboard.todayRevenue")} {todayRevenue} {t("common.currency")}
+              <div className="flex flex-wrap items-center gap-2">
+                {userRole === "admin" && todayDate && (
+                  <div className="rounded-lg bg-green-100 px-4 py-2 font-bold text-green-800">
+                    {t("dashboard.todayRevenue")} {todayRevenue}{" "}
+                    {t("common.currency")}
                   </div>
                 )}
+                {(userRole === "employee" || userRole === "admin") && (
+                  <button
+                    type="button"
+                    disabled={userRole === "employee" && !displayName}
+                    onClick={resetDailyLog}
+                    className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {t("dashboard.resetDailyLog")}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -2837,6 +2962,17 @@ export default function Home() {
                     ))}
                   </select>
                 )}
+                <label className="flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200">
+                  <input
+                    type="checkbox"
+                    checked={showArchivedDailyRecords}
+                    onChange={(event) =>
+                      setShowArchivedDailyRecords(event.target.checked)
+                    }
+                    className="h-4 w-4"
+                  />
+                  {t("dashboard.showArchivedDailyLog")}
+                </label>
             </div>
 
             <div className="mb-4 grid gap-3 sm:grid-cols-2">
@@ -2937,7 +3073,14 @@ export default function Home() {
                       <td className="p-3 border-b font-bold text-blue-600">
                         #{formatQueueNumber(p.queueNumber)}
                       </td>
-                      <td className="p-3 border-b">{p.name}</td>
+                      <td className="p-3 border-b">
+                        <div>{p.name}</div>
+                        {p.archivedAt && (
+                          <span className="mt-1 inline-flex rounded-full bg-gray-200 px-2 py-0.5 text-xs font-semibold text-gray-700">
+                            {t("dashboard.archivedStatus")}
+                          </span>
+                        )}
+                      </td>
                       <td className="p-3 border-b">
                         <div className="space-y-1">
                           {serviceLineItems.map((item, itemIndex) => (

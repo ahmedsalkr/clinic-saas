@@ -27,6 +27,8 @@ interface Doctor {
   specialty: string;
   phone: string;
   price: number;
+  consultationPrice?: number;
+  examinationPrice?: number;
   room: string;
   is_emergency?: boolean;
 }
@@ -69,7 +71,6 @@ const categoryOrder: InvoiceCategory[] = [
   "consultation",
   "emergency",
   "service",
-  "supply",
   "lab",
   "radiology",
 ];
@@ -200,45 +201,54 @@ function buildDoctorActivity(
       : [
           {
             name: patient.service,
-            category: patient.category,
+            category:
+              /supply|مستلزمات/i.test(
+                `${patient.category ?? ""} ${patient.service}`,
+              )
+                ? "supply"
+                : patient.category,
             quantity: patient.quantity,
             unitPrice: patient.unitPrice,
             totalPrice: Number(patient.totalPrice ?? patient.price),
           },
         ];
   const savedTotal = Number(patient.totalPrice ?? patient.price);
-  const items = sourceItems.map((item) => {
-    const quantity =
-      Number.isFinite(Number(item.quantity)) && Number(item.quantity) > 0
-        ? Number(item.quantity)
-        : 1;
-    const explicitTotal =
-      item.totalPrice !== undefined && Number.isFinite(Number(item.totalPrice))
-        ? Number(item.totalPrice)
-        : undefined;
-    const rawUnitPrice =
-      item.unitPrice !== undefined && Number.isFinite(Number(item.unitPrice))
-        ? Number(item.unitPrice)
-        : undefined;
-    const totalPrice =
-      explicitTotal ??
-      (rawUnitPrice !== undefined
-        ? Math.round(rawUnitPrice * quantity * 100) / 100
-        : sourceItems.length === 1 && Number.isFinite(savedTotal)
-          ? savedTotal
-          : undefined);
-    const unitPrice =
-      rawUnitPrice ??
-      (totalPrice !== undefined ? totalPrice / quantity : undefined);
+  const items = sourceItems
+    .map((item) => {
+      const quantity =
+        Number.isFinite(Number(item.quantity)) && Number(item.quantity) > 0
+          ? Number(item.quantity)
+          : 1;
+      const explicitTotal =
+        item.totalPrice !== undefined &&
+        Number.isFinite(Number(item.totalPrice))
+          ? Number(item.totalPrice)
+          : undefined;
+      const rawUnitPrice =
+        item.unitPrice !== undefined && Number.isFinite(Number(item.unitPrice))
+          ? Number(item.unitPrice)
+          : undefined;
+      const totalPrice =
+        explicitTotal ??
+        (rawUnitPrice !== undefined
+          ? Math.round(rawUnitPrice * quantity * 100) / 100
+          : sourceItems.length === 1 && Number.isFinite(savedTotal)
+            ? savedTotal
+            : undefined);
+      const unitPrice =
+        rawUnitPrice ??
+        (totalPrice !== undefined ? totalPrice / quantity : undefined);
 
-    return {
-      ...item,
-      quantity,
-      unitPrice,
-      totalPrice,
-      normalizedCategory: normalizeCategory(item.category, patient),
-    };
-  });
+      return {
+        ...item,
+        quantity,
+        unitPrice,
+        totalPrice,
+        normalizedCategory: normalizeCategory(item.category, patient),
+      };
+    })
+    .filter((item) => item.normalizedCategory !== "supply");
+  if (items.length === 0) return null;
   const status = getPatientStatus(patient);
   const lineTotals = items.map(itemTotal);
   const total =
@@ -248,9 +258,14 @@ function buildDoctorActivity(
         ? Math.round(
             lineTotals.reduce((sum, amount) => sum + amount, 0) * 100,
           ) / 100
-        : Number.isFinite(savedTotal)
+        : sourceItems.length === 1 &&
+            items.length === 1 &&
+            Number.isFinite(savedTotal)
           ? savedTotal
-          : 0;
+          : lineTotals.reduce<number>(
+              (sum, amount) => sum + (amount ?? 0),
+              0,
+            );
 
   return {
     patient,
@@ -369,10 +384,10 @@ export default function DoctorProfileClient({
         ),
     0,
   );
-  const todayRevenue = activities.reduce(
-    (sum, activity) => sum + activity.total,
-    0,
-  );
+  const todayRevenue =
+    Math.round(
+      activities.reduce((sum, activity) => sum + activity.total, 0) * 100,
+    ) / 100;
 
   if (loading) {
     return (
@@ -444,7 +459,7 @@ export default function DoctorProfileClient({
           </Link>
         </header>
 
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="rounded-xl bg-white p-4 shadow-sm">
             <p className="text-sm text-gray-600">{t("doctors.specialty")}</p>
             <p className="mt-1 font-bold text-gray-900">{doctor.specialty}</p>
@@ -460,7 +475,15 @@ export default function DoctorProfileClient({
           <div className="rounded-xl bg-white p-4 shadow-sm">
             <p className="text-sm text-gray-600">{t("doctors.consultationPrice")}</p>
             <p className="mt-1 font-bold text-gray-900">
-              {doctor.price} {t("common.currency")}
+              {doctor.consultationPrice ?? doctor.price}{" "}
+              {t("common.currency")}
+            </p>
+          </div>
+          <div className="rounded-xl bg-white p-4 shadow-sm">
+            <p className="text-sm text-gray-600">{t("doctors.examinationPrice")}</p>
+            <p className="mt-1 font-bold text-gray-900">
+              {doctor.examinationPrice ?? doctor.price}{" "}
+              {t("common.currency")}
             </p>
           </div>
         </section>
@@ -588,6 +611,20 @@ export default function DoctorProfileClient({
                   </tr>
                 )}
               </tbody>
+              <tfoot>
+                <tr className="border-t bg-gray-50 font-bold text-gray-900">
+                  <td colSpan={5} className="p-3 text-end">
+                    {t("doctors.totalCollected")}
+                  </td>
+                  <td className="whitespace-nowrap p-3">
+                    {todayRevenue.toLocaleString(
+                      language === "ar" ? "ar-EG" : "en-US",
+                      { maximumFractionDigits: 2 },
+                    )}{" "}
+                    {t("common.currency")}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </section>
