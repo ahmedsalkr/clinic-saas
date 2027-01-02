@@ -428,6 +428,65 @@ function mergeRemoteRecords(
   return outbox;
 }
 
+function reconcileSyncedPatientInvoiceSerials(
+  remoteRecords: RemoteRecord[],
+  pendingChanges: PendingChange[],
+) {
+  const officialSerials = new Map<string, string>();
+  for (const record of remoteRecords) {
+    const invoiceSerial = record.payload?.invoiceSerial;
+    if (
+      record.collection === "patients" &&
+      !record.deleted_at &&
+      typeof invoiceSerial === "string" &&
+      /^INV-\d{4,}$/.test(invoiceSerial)
+    ) {
+      officialSerials.set(record.record_id, invoiceSerial);
+    }
+  }
+  if (officialSerials.size === 0) return pendingChanges;
+
+  let localRecordsUpdated = false;
+  const patients = readLocalRecords("patients").map((patient) => {
+    const officialSerial = officialSerials.get(patient.id);
+    if (
+      !officialSerial ||
+      typeof patient.invoiceSerial !== "string" ||
+      !patient.invoiceSerial.startsWith("OFFLINE-")
+    ) {
+      return patient;
+    }
+
+    localRecordsUpdated = true;
+    return { ...patient, invoiceSerial: officialSerial };
+  });
+  if (localRecordsUpdated) writeLocalRecords("patients", patients);
+
+  let pendingChangesUpdated = false;
+  const reconciledChanges = pendingChanges.map((change) => {
+    const officialSerial = officialSerials.get(change.recordId);
+    if (
+      change.collection !== "patients" ||
+      change.deleted ||
+      !change.payload ||
+      !officialSerial ||
+      typeof change.payload.invoiceSerial !== "string" ||
+      !change.payload.invoiceSerial.startsWith("OFFLINE-")
+    ) {
+      return change;
+    }
+
+    pendingChangesUpdated = true;
+    return {
+      ...change,
+      payload: { ...change.payload, invoiceSerial: officialSerial },
+    };
+  });
+
+  if (pendingChangesUpdated) signalSyncNeeded();
+  return reconciledChanges;
+}
+
 export function mergeRealtimeClinicRecord(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("The realtime clinic record is invalid.");
@@ -617,6 +676,7 @@ export async function syncClinicData() {
       collection === "doctors" && !canManageDoctors,
     );
   }
+  outbox = reconcileSyncedPatientInvoiceSerials(remoteRecords, outbox);
   writeOutbox(outbox);
   window.dispatchEvent(new Event("clinic-data-updated"));
 
