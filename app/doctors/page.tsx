@@ -23,6 +23,8 @@ interface Doctor {
   price: number;
   consultationPrice?: number;
   examinationPrice?: number;
+  commissionPercentage?: number;
+  minDailyGuarantee?: number;
   room: string;
   is_emergency?: boolean;
 }
@@ -74,6 +76,8 @@ export default function DoctorsPage() {
   const [phone, setPhone] = useState("");
   const [consultationPrice, setConsultationPrice] = useState("");
   const [examinationPrice, setExaminationPrice] = useState("");
+  const [commissionPercentage, setCommissionPercentage] = useState("50");
+  const [minDailyGuarantee, setMinDailyGuarantee] = useState("400");
   const [isEmergency, setIsEmergency] = useState(false);
 
   // تحميل قائمة الأطباء عند فتح الصفحة
@@ -112,6 +116,8 @@ export default function DoctorsPage() {
     setPhone("");
     setConsultationPrice("");
     setExaminationPrice("");
+    setCommissionPercentage("50");
+    setMinDailyGuarantee("400");
     setRoom("");
     setIsEmergency(false);
     setEditingDoctorId(null);
@@ -122,6 +128,10 @@ export default function DoctorsPage() {
     if (userRole !== "admin") return;
     const parsedConsultationPrice = Number(consultationPrice);
     const parsedExaminationPrice = Number(examinationPrice);
+    const parsedCommissionPercentage =
+      commissionPercentage.trim() === "" ? 50 : Number(commissionPercentage);
+    const parsedMinDailyGuarantee =
+      minDailyGuarantee.trim() === "" ? 400 : Number(minDailyGuarantee);
     if (
       !name.trim() ||
       consultationPrice.trim() === "" ||
@@ -134,6 +144,16 @@ export default function DoctorsPage() {
       alert(t("doctors.required"));
       return;
     }
+    if (
+      !Number.isFinite(parsedCommissionPercentage) ||
+      parsedCommissionPercentage < 0 ||
+      parsedCommissionPercentage > 100 ||
+      !Number.isFinite(parsedMinDailyGuarantee) ||
+      parsedMinDailyGuarantee < 0
+    ) {
+      alert(t("doctors.compensationInvalid"));
+      return;
+    }
 
     const savedDoctor: Doctor = {
       id: editingDoctorId ?? crypto.randomUUID(),
@@ -143,6 +163,8 @@ export default function DoctorsPage() {
       price: parsedExaminationPrice,
       consultationPrice: parsedConsultationPrice,
       examinationPrice: parsedExaminationPrice,
+      commissionPercentage: parsedCommissionPercentage,
+      minDailyGuarantee: parsedMinDailyGuarantee,
       room,
       is_emergency: isEmergency,
     };
@@ -167,6 +189,10 @@ export default function DoctorsPage() {
       String(doctor.consultationPrice ?? doctor.price),
     );
     setExaminationPrice(String(doctor.examinationPrice ?? doctor.price));
+    setCommissionPercentage(
+      String(doctor.commissionPercentage ?? 50),
+    );
+    setMinDailyGuarantee(String(doctor.minDailyGuarantee ?? 400));
     setRoom(doctor.room);
     setIsEmergency(Boolean(doctor.is_emergency));
   };
@@ -355,6 +381,35 @@ export default function DoctorsPage() {
                   onChange={(e) => setExaminationPrice(e.target.value)}
                   className="w-full border rounded-lg p-2"
                   placeholder={t("doctors.pricePlaceholder")}
+                />
+              </div>
+              <div>
+                <label className="block text-gray-700 font-semibold mb-1">
+                  {t("doctors.commissionPercentage")}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={commissionPercentage}
+                  onChange={(e) => setCommissionPercentage(e.target.value)}
+                  className="w-full border rounded-lg p-2"
+                  placeholder="50"
+                />
+              </div>
+              <div>
+                <label className="block text-gray-700 font-semibold mb-1">
+                  {t("doctors.minDailyGuaranteeInput")}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={minDailyGuarantee}
+                  onChange={(e) => setMinDailyGuarantee(e.target.value)}
+                  className="w-full border rounded-lg p-2"
+                  placeholder="400"
                 />
               </div>
               <div>

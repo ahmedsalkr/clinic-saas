@@ -37,6 +37,8 @@ interface Doctor {
   specialty: string;
   phone: string;
   price: number;
+  commissionPercentage?: number;
+  minDailyGuarantee?: number;
   room: string;
   is_emergency?: boolean;
 }
@@ -525,7 +527,7 @@ function calculateDoctorPerformance(
 ) {
   let consultations = 0;
   let additionalServices = 0;
-  let revenue = 0;
+  const revenueByDay = new Map<string, number>();
 
   for (const patient of patients) {
     const items = getPatientInvoiceItems(patient);
@@ -537,6 +539,8 @@ function calculateDoctorPerformance(
       (item) => item.doctorName?.trim() === doctor.name.trim(),
     );
     if (!recordMatchesDoctor && matchingItems.length === 0) continue;
+    const date = normalizeDate(patient.date);
+    if (!revenueByDay.has(date)) revenueByDay.set(date, 0);
 
     const attributedItems =
       matchingItems.length > 0
@@ -550,18 +554,23 @@ function calculateDoctorPerformance(
 
     if (attributedItems.length === 0) {
       const category = getLegacyPatientCategory(patient);
-      if (category === "consultation" || category === "emergency") {
-        consultations += 1;
-      } else {
-        additionalServices += 1;
+      if (category !== "supply") {
+        if (category === "consultation" || category === "emergency") {
+          consultations += 1;
+        } else {
+          additionalServices += 1;
+        }
       }
       if (
+        category !== "supply" &&
         patient.status !== "refunded" &&
         patient.status !== "pending" &&
         patient.service !== "تم الاسترجاع"
       ) {
         const amount = Number(patient.totalPrice ?? patient.price);
-        if (Number.isFinite(amount) && amount > 0) revenue += amount;
+        if (Number.isFinite(amount) && amount > 0) {
+          revenueByDay.set(date, (revenueByDay.get(date) ?? 0) + amount);
+        }
       }
       continue;
     }
@@ -569,6 +578,7 @@ function calculateDoctorPerformance(
     for (const item of attributedItems) {
       const category =
         getRevenueCategory(item.category) ?? getLegacyPatientCategory(patient);
+      if (category === "supply") continue;
       const quantityValue = Number(item.quantity);
       const quantity =
         Number.isFinite(quantityValue) && quantityValue > 0
@@ -595,11 +605,69 @@ function calculateDoctorPerformance(
           : Number.isFinite(unitPrice) && unitPrice >= 0
             ? unitPrice * quantity
             : 0;
-      revenue += itemRevenue;
+      revenueByDay.set(date, (revenueByDay.get(date) ?? 0) + itemRevenue);
     }
   }
 
-  return { doctor, consultations, additionalServices, revenue };
+  const commissionPercentage =
+    typeof doctor.commissionPercentage === "number" &&
+    Number.isFinite(doctor.commissionPercentage)
+      ? Math.min(100, Math.max(0, doctor.commissionPercentage))
+      : 50;
+  const minDailyGuarantee =
+    typeof doctor.minDailyGuarantee === "number" &&
+    Number.isFinite(doctor.minDailyGuarantee)
+      ? Math.max(0, doctor.minDailyGuarantee)
+      : 400;
+  const dailyBreakdown = Array.from(revenueByDay.entries())
+    .map(([date, revenue]) => {
+      const roundedRevenue = Math.round(revenue * 100) / 100;
+      const doctorShare =
+        Math.round(roundedRevenue * commissionPercentage) / 100;
+      const minimumDifference = Math.max(
+        0,
+        minDailyGuarantee - doctorShare,
+      );
+      return {
+        date,
+        revenue: roundedRevenue,
+        doctorShare,
+        minimumGuarantee: minDailyGuarantee,
+        finalDue: Math.max(doctorShare, minDailyGuarantee),
+        minimumDifference:
+          Math.round(minimumDifference * 100) / 100,
+      };
+    })
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const revenue = dailyBreakdown.reduce((sum, day) => sum + day.revenue, 0);
+  const doctorShare = dailyBreakdown.reduce(
+    (sum, day) => sum + day.doctorShare,
+    0,
+  );
+  const minimumGuarantee = dailyBreakdown.reduce(
+    (sum, day) => sum + day.minimumGuarantee,
+    0,
+  );
+  const finalDue = dailyBreakdown.reduce((sum, day) => sum + day.finalDue, 0);
+  const minimumDifference = dailyBreakdown.reduce(
+    (sum, day) => sum + day.minimumDifference,
+    0,
+  );
+
+  return {
+    doctor,
+    consultations,
+    additionalServices,
+    revenue: Math.round(revenue * 100) / 100,
+    commissionPercentage,
+    minDailyGuarantee,
+    workDays: dailyBreakdown.length,
+    doctorShare: Math.round(doctorShare * 100) / 100,
+    minimumGuarantee: Math.round(minimumGuarantee * 100) / 100,
+    finalDue: Math.round(finalDue * 100) / 100,
+    minimumDifference: Math.round(minimumDifference * 100) / 100,
+    dailyBreakdown,
+  };
 }
 
 export default function AdminDashboard() {
@@ -784,8 +852,16 @@ export default function AdminDashboard() {
     .filter(
       (performance) =>
         role === "admin" ||
-        performance.consultations + performance.additionalServices > 0,
+        performance.workDays > 0,
     );
+  const totalDoctorDue = doctorPerformance.reduce(
+    (total, performance) => total + performance.finalDue,
+    0,
+  );
+  const totalDoctorMinimumDifference = doctorPerformance.reduce(
+    (total, performance) => total + performance.minimumDifference,
+    0,
+  );
 
   const categoryIds: RevenueCategory[] = [
     "consultation",
@@ -1107,14 +1183,36 @@ export default function AdminDashboard() {
           <h2 className="mb-4 text-xl font-bold text-blue-600 dark:text-blue-400">
             {t("admin.doctorPerformance")}
           </h2>
+          <div className="mb-4 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg bg-green-50 p-4 dark:bg-green-950/30">
+              <p className="text-sm text-green-800 dark:text-green-200">
+                {t("admin.doctorDueForPeriod")}
+              </p>
+              <p className="mt-1 text-xl font-bold text-green-950 dark:text-green-100">
+                {totalDoctorDue} {t("common.currency")}
+              </p>
+            </div>
+            <div className="rounded-lg bg-amber-50 p-4 dark:bg-amber-950/30">
+              <p className="text-sm text-amber-800 dark:text-amber-200">
+                {t("admin.minimumGuaranteeDifferences")}
+              </p>
+              <p className="mt-1 text-xl font-bold text-amber-950 dark:text-amber-100">
+                {totalDoctorMinimumDifference} {t("common.currency")}
+              </p>
+            </div>
+          </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-start">
+            <table className="w-full min-w-[1100px] text-start">
               <thead>
                 <tr className="bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-white">
                   <th className="p-3">{t("admin.doctorName")}</th>
                   <th className="p-3">{t("admin.consultationsCount")}</th>
                   <th className="p-3">{t("admin.additionalServicesCount")}</th>
                   <th className="p-3">{t("admin.doctorRevenue")}</th>
+                  <th className="p-3">{t("doctors.doctorShare")}</th>
+                  <th className="p-3">{t("doctors.minDailyGuarantee")}</th>
+                  <th className="p-3">{t("doctors.finalDue")}</th>
+                  <th className="p-3">{t("doctors.guaranteeWarning")}</th>
                   <th className="p-3">{t("doctors.actionsColumn")}</th>
                 </tr>
               </thead>
@@ -1125,12 +1223,89 @@ export default function AdminDashboard() {
                     className="border-t border-gray-200 dark:border-gray-700"
                   >
                     <td className="p-3 font-semibold text-gray-900 dark:text-gray-100">
-                      {performance.doctor.name}
+                      <div>{performance.doctor.name}</div>
+                      {performance.workDays > 1 && (
+                        <details className="mt-1 text-xs font-normal">
+                          <summary className="cursor-pointer text-blue-700 dark:text-blue-300">
+                            {t("doctors.dailyGuaranteeBreakdown")}
+                          </summary>
+                          <div className="mt-2 space-y-2">
+                            {performance.dailyBreakdown.map((day) => (
+                              <div
+                                key={day.date}
+                                className="rounded bg-gray-50 p-2 text-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                              >
+                                <p className="font-semibold">{day.date}</p>
+                                <p>
+                                  {t("admin.doctorRevenue")}: {day.revenue}{" "}
+                                  {t("common.currency")}
+                                </p>
+                                <p>
+                                  {t("doctors.doctorShare")}: {day.doctorShare}{" "}
+                                  {t("common.currency")}
+                                </p>
+                                <p>
+                                  {t("doctors.finalDue")}: {day.finalDue}{" "}
+                                  {t("common.currency")}
+                                </p>
+                                {day.minimumDifference > 0 && (
+                                  <p className="font-semibold text-amber-800 dark:text-amber-300">
+                                    {t("doctors.guaranteeDifference")}:{" "}
+                                    {day.minimumDifference}{" "}
+                                    {t("common.currency")}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      )}
                     </td>
                     <td className="p-3">{performance.consultations}</td>
                     <td className="p-3">{performance.additionalServices}</td>
                     <td className="p-3 font-bold text-green-700 dark:text-green-400">
                       {performance.revenue} {t("common.currency")}
+                    </td>
+                    <td className="p-3 font-semibold">
+                      {performance.commissionPercentage}%:{" "}
+                      {performance.doctorShare} {t("common.currency")}
+                    </td>
+                    <td className="p-3">
+                      <span className="font-semibold">
+                        {performance.minimumGuarantee} {t("common.currency")}
+                      </span>
+                      {performance.workDays > 0 && (
+                        <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                          {performance.minDailyGuarantee} ×{" "}
+                          {performance.workDays} {t("doctors.activeDays")}
+                        </span>
+                      )}
+                    </td>
+                    <td className="p-3 font-bold text-green-700 dark:text-green-400">
+                      {performance.finalDue} {t("common.currency")}
+                    </td>
+                    <td className="p-3">
+                      {performance.minimumDifference > 0 ? (
+                        <span
+                          role="img"
+                          aria-label={t("doctors.guaranteeWarning")}
+                          title={t("doctors.minimumGuaranteeWarning")
+                            .replace(
+                              "{minimum}",
+                              String(performance.minDailyGuarantee),
+                            )
+                            .replace(
+                              "{difference}",
+                              String(performance.minimumDifference),
+                            )}
+                          className="font-semibold text-amber-700 dark:text-amber-300"
+                        >
+                          ⚠️ {performance.minimumDifference}{" "}
+                          {t("common.currency")}
+                        </span>
+                      ) : (
+                        <span className="text-gray-400">—</span>
+                      )}
                     </td>
                     <td className="p-3">
                       <button
@@ -1150,7 +1325,7 @@ export default function AdminDashboard() {
                 ))}
                 {doctorPerformance.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="p-6 text-center text-gray-500">
+                    <td colSpan={9} className="p-6 text-center text-gray-500">
                       {t("admin.noDoctorProfiles")}
                     </td>
                   </tr>

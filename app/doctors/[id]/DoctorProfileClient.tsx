@@ -29,6 +29,8 @@ interface Doctor {
   price: number;
   consultationPrice?: number;
   examinationPrice?: number;
+  commissionPercentage?: number;
+  minDailyGuarantee?: number;
   room: string;
   is_emergency?: boolean;
 }
@@ -185,6 +187,18 @@ function getAttributedItems(patient: Patient, doctorName: string) {
   return recordMatchesDoctor ? items : [];
 }
 
+function patientHasDoctorActivity(patient: Patient, doctorName: string) {
+  const normalizedName = doctorName.trim();
+  return (
+    (patient.doctorName ?? "")
+      .split(/[،,]/)
+      .some((name) => name.trim() === normalizedName) ||
+    getPatientItems(patient).some(
+      (item) => item.doctorName?.trim() === normalizedName,
+    )
+  );
+}
+
 function buildDoctorActivity(
   patient: Patient,
   doctorName: string,
@@ -336,6 +350,13 @@ export default function DoctorProfileClient({
   }, [doctorId, router, t]);
 
   const today = getLocalDateString();
+  const isPresentToday = doctor
+    ? patients.some(
+        (patient) =>
+          normalizeDate(patient.date) === today &&
+          patientHasDoctorActivity(patient, doctor.name),
+      )
+    : false;
   const activities = useMemo(
     () =>
       doctor
@@ -388,6 +409,23 @@ export default function DoctorProfileClient({
     Math.round(
       activities.reduce((sum, activity) => sum + activity.total, 0) * 100,
     ) / 100;
+  const commissionPercentage =
+    typeof doctor?.commissionPercentage === "number" &&
+    Number.isFinite(doctor.commissionPercentage)
+      ? Math.min(100, Math.max(0, doctor.commissionPercentage))
+      : 50;
+  const minDailyGuarantee =
+    typeof doctor?.minDailyGuarantee === "number" &&
+    Number.isFinite(doctor.minDailyGuarantee)
+      ? Math.max(0, doctor.minDailyGuarantee)
+      : 400;
+  const doctorShare = (todayRevenue * commissionPercentage) / 100;
+  const dailyMinimumDifference = isPresentToday
+    ? Math.max(0, minDailyGuarantee - doctorShare)
+    : 0;
+  const todayFinalDue = isPresentToday
+    ? Math.max(doctorShare, minDailyGuarantee)
+    : 0;
 
   if (loading) {
     return (
@@ -488,7 +526,7 @@ export default function DoctorProfileClient({
           </div>
         </section>
 
-        <section className="grid gap-4 sm:grid-cols-3">
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <div className="rounded-xl bg-white p-5 shadow-sm">
             <p className="text-sm text-gray-600">{t("doctors.totalConsultations")}</p>
             <p className="mt-2 text-2xl font-bold text-blue-700">
@@ -511,7 +549,70 @@ export default function DoctorProfileClient({
               {t("common.currency")}
             </p>
           </div>
+          <div className="rounded-xl bg-white p-5 shadow-sm">
+            <p className="text-sm text-gray-600">
+              {t("doctors.doctorShare")} ({commissionPercentage}%)
+            </p>
+            <p className="mt-2 text-2xl font-bold text-indigo-700">
+              {doctorShare.toLocaleString(
+                language === "ar" ? "ar-EG" : "en-US",
+                { maximumFractionDigits: 2 },
+              )}{" "}
+              {t("common.currency")}
+            </p>
+          </div>
+          <div className="rounded-xl bg-white p-5 shadow-sm">
+            <p className="text-sm text-gray-600">
+              {t("doctors.minDailyGuarantee")}
+            </p>
+            <p className="mt-2 text-2xl font-bold text-amber-700">
+              {minDailyGuarantee.toLocaleString(
+                language === "ar" ? "ar-EG" : "en-US",
+                { maximumFractionDigits: 2 },
+              )}{" "}
+              {t("common.currency")}
+            </p>
+            {!isPresentToday && (
+              <p className="mt-1 text-xs text-gray-500">
+                {t("doctors.guaranteeNoPresence")}
+              </p>
+            )}
+          </div>
+          <div className="rounded-xl bg-white p-5 shadow-sm">
+            <p className="text-sm text-gray-600">
+              {t("doctors.finalDue")}
+            </p>
+            <p className="mt-2 text-2xl font-bold text-green-700">
+              {todayFinalDue.toLocaleString(
+                language === "ar" ? "ar-EG" : "en-US",
+                { maximumFractionDigits: 2 },
+              )}{" "}
+              {t("common.currency")}
+            </p>
+          </div>
         </section>
+        {dailyMinimumDifference > 0 && (
+          <p
+            role="alert"
+            className="rounded-xl border border-amber-300 bg-amber-50 p-4 font-semibold text-amber-900"
+          >
+            {t("doctors.minimumGuaranteeWarning")
+              .replace(
+                "{minimum}",
+                minDailyGuarantee.toLocaleString(
+                  language === "ar" ? "ar-EG" : "en-US",
+                  { maximumFractionDigits: 2 },
+                ),
+              )
+              .replace(
+                "{difference}",
+                dailyMinimumDifference.toLocaleString(
+                  language === "ar" ? "ar-EG" : "en-US",
+                  { maximumFractionDigits: 2 },
+                ),
+              )}
+          </p>
+        )}
 
         <section className="overflow-hidden rounded-xl bg-white shadow-sm">
           <div className="border-b p-5">
