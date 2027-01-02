@@ -1140,6 +1140,41 @@ export default function Home() {
     void syncClinicNow();
   };
 
+  const handleDeletePatient = async (patientToDelete: Patient) => {
+    if (userRole !== "admin") return;
+
+    const confirmation = t("dashboard.deletePatientConfirm").replace(
+      "{name}",
+      patientToDelete.name,
+    );
+    if (!window.confirm(confirmation)) return;
+
+    try {
+      const updatedPatients = patientsList.filter(
+        (patient) => patient.id !== patientToDelete.id,
+      );
+      if (updatedPatients.length === patientsList.length) return;
+
+      saveLocalRecords("patients", [...updatedPatients].reverse());
+      setPatientsList(updatedPatients);
+      setSettlementPatientId((currentId) =>
+        currentId === patientToDelete.id ? "" : currentId,
+      );
+
+      const synced = await syncClinicNow();
+      window.alert(
+        t(
+          synced
+            ? "dashboard.deletePatientSuccess"
+            : "dashboard.deletePatientPendingSync",
+        ),
+      );
+    } catch (error) {
+      console.error("Unable to delete patient record.", error);
+      window.alert(t("dashboard.deletePatientError"));
+    }
+  };
+
   const handleRefund = (patientToRefund: Patient) => {
     if (patientToRefund.status === "refunded") return;
     const refundAmount = getPatientPaymentSummary(patientToRefund).paid;
@@ -3557,6 +3592,15 @@ export default function Home() {
                           >
                             {t("dashboard.replace")}
                           </button>
+                          {userRole === "admin" && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeletePatient(p)}
+                              className="rounded bg-red-100 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-200"
+                            >
+                              {t("dashboard.deletePatient")}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handlePrintReceipt(p)}

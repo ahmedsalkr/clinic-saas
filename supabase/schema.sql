@@ -567,6 +567,18 @@ begin
     raise exception 'An active clinic profile is required.';
   end if;
 
+  if public.current_user_role() is distinct from 'admin' and exists (
+    select 1
+    from jsonb_to_recordset(p_records) as incoming_delete_check (
+      collection text,
+      deleted_at timestamptz
+    )
+    where incoming_delete_check.collection = 'patients'
+      and incoming_delete_check.deleted_at is not null
+  ) then
+    raise exception 'Only clinic admins can delete patient records.';
+  end if;
+
   if exists (
     select 1
     from jsonb_to_recordset(p_records) as incoming_check (
