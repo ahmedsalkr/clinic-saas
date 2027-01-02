@@ -1624,10 +1624,10 @@ export default function Home() {
                 suggestions.length > 0 &&
                 (patientName.length >= 2 || patientPhone.length >= 2) && (
                   <div
-                    className="absolute z-10 w-[calc(100%-4rem)] bg-white border border-gray-200 rounded-lg shadow-lg mt-1 max-h-40 overflow-y-auto"
+                    className="absolute z-10 mt-1 max-h-40 w-[calc(100%-4rem)] overflow-y-auto rounded-lg border border-gray-200 bg-white text-gray-900 shadow-lg dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                     style={{ top: "150px" }}
                   >
-                    <div className="bg-blue-50 text-blue-800 text-xs font-bold p-2 border-b">
+                    <div className="border-b bg-blue-50 p-2 text-xs font-bold text-blue-800 dark:border-gray-700 dark:bg-blue-950 dark:text-blue-100">
                       {t("dashboard.previousPatients")}
                     </div>
                     {suggestions.map((p, idx) => (
@@ -1641,8 +1641,8 @@ export default function Home() {
                         <span
                           className={
                             highlightedIndex === idx
-                              ? "text-gray-200 text-xs"
-                              : "text-gray-500 text-xs"
+                              ? "text-xs text-gray-200"
+                              : "text-xs text-gray-500 dark:text-gray-300"
                           }
                         >
                           {p?.phone}
@@ -2280,7 +2280,7 @@ export default function Home() {
                                     : t("dashboard.addCustomInvoiceItem")}
                                 </button>
                                 {showCustomItemForm[catalogType] && (
-                                  <div className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 sm:grid-cols-3">
+                                  <div className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-gray-800 sm:grid-cols-3 dark:border-blue-800 dark:bg-blue-950/30 dark:text-gray-100">
                                     <label className="text-sm font-semibold">
                                       {t("dashboard.itemName")}
                                       <input
@@ -2637,7 +2637,7 @@ export default function Home() {
                       </table>
                     </div>
                   )}
-                  <div className="flex items-center justify-between rounded-lg bg-green-50 p-3 font-bold text-green-800">
+                  <div className="flex items-center justify-between rounded-lg bg-green-50 p-3 font-bold text-green-800 dark:bg-green-950 dark:text-green-100">
                     <span>{t("dashboard.totalPrice")}</span>
                     <output aria-live="polite">
                       {totalAmount} {t("common.currency")}
@@ -2763,21 +2763,21 @@ export default function Home() {
                     className="mt-1 w-full rounded-lg border border-gray-300 p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                   />
                 </label>
-                <div className="grid gap-2 rounded-lg bg-blue-50 p-3 text-sm sm:grid-cols-3">
-                  <div>
+                <div className="grid gap-2 rounded-lg bg-gray-100 p-3 text-sm text-gray-800 sm:grid-cols-3 dark:bg-gray-800 dark:text-white">
+                  <div className="text-gray-700 dark:text-gray-200">
                     {t("dashboard.paidAmount")}:{" "}
-                    <strong>
+                    <strong className="text-gray-900 dark:text-white">
                       {previewPaidAmount} {t("common.currency")}
                     </strong>
                   </div>
-                  <div>
+                  <div className="text-gray-700 dark:text-gray-200">
                     {t("dashboard.remainingBalance")}:{" "}
-                    <strong>
+                    <strong className="text-gray-900 dark:text-white">
                       {Math.abs(previewRemainingBalance)}{" "}
                       {t("common.currency")}
                     </strong>
                   </div>
-                  <div className="font-semibold">
+                  <div className="font-semibold text-gray-900 dark:text-white">
                     {previewRemainingBalance > 0
                       ? t("dashboard.debtStatus")
                       : previewRemainingBalance < 0
