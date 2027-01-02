@@ -265,21 +265,6 @@ function getPatientRevenueOnDate(patient: Patient, date: string) {
   return getPatientPaymentSummary(patient).paid;
 }
 
-function nextInvoiceSerial(clinicId: string) {
-  if (!clinicId) throw new Error("A clinic must be selected before issuing an invoice.");
-
-  const storageKey = `clinic:${clinicId}:invoice-serial`;
-  const storedValue = localStorage.getItem(storageKey);
-  const currentValue = storedValue === null ? 0 : Number(storedValue);
-  if (!Number.isSafeInteger(currentValue) || currentValue < 0) {
-    throw new Error("The clinic invoice serial counter is invalid.");
-  }
-
-  const nextValue = currentValue + 1;
-  localStorage.setItem(storageKey, String(nextValue));
-  return `INV-${String(nextValue).padStart(4, "0")}`;
-}
-
 function getPatientInvoiceItems(patient: Patient) {
   return patient.items ?? patient.invoiceItems ?? [];
 }
@@ -821,8 +806,44 @@ export default function Home() {
     patientSubmitStarted.current = true;
     const stopLoading = beginLoading();
     setIsSavingPatient(true);
+    let invoiceSerialIsTemporary = false;
 
     try {
+      const clinicId =
+        clinicWorkspaceId || (await getCurrentProfile())?.clinicId || "";
+      if (!clinicId) {
+        throw new Error("A clinic must be selected before issuing an invoice.");
+      }
+
+      let invoiceSerial: string;
+      if (navigator.onLine) {
+        try {
+          const { data: serial, error } = await getSupabaseClient().rpc(
+            "next_invoice_serial",
+            { p_clinic_id: clinicId },
+          );
+          if (error) throw error;
+          if (
+            typeof serial !== "number" ||
+            !Number.isSafeInteger(serial) ||
+            serial < 1
+          ) {
+            throw new Error("The central invoice serial is invalid.");
+          }
+          invoiceSerial = `INV-${String(serial).padStart(4, "0")}`;
+        } catch (error) {
+          console.warn(
+            "Unable to get a central invoice serial; using a temporary serial.",
+            error,
+          );
+          invoiceSerial = `OFFLINE-${Date.now()}`;
+          invoiceSerialIsTemporary = true;
+        }
+      } else {
+        invoiceSerial = `OFFLINE-${Date.now()}`;
+        invoiceSerialIsTemporary = true;
+      }
+
       const now = new Date();
       const invoiceDate = getLocalDateString(now);
       const invoiceTime = now.toLocaleTimeString(
@@ -905,7 +926,7 @@ export default function Home() {
           1,
           totalAmount - discountAmount - paidAmount,
         ),
-        invoiceSerial: nextInvoiceSerial(clinicWorkspaceId),
+        invoiceSerial,
         paymentTransactions,
       };
 
@@ -916,6 +937,9 @@ export default function Home() {
       setTodayDate(newPatient.date);
       setPatientsList((currentPatients) => [newPatient, ...currentPatients]);
       setPrintData(newPatient);
+      if (invoiceSerialIsTemporary) {
+        alert(t("dashboard.invoiceSerialTemporaryWarning"));
+      }
 
       setPatientName("");
       setPatientPhone("");
@@ -3390,19 +3414,20 @@ export default function Home() {
                 <strong>{t("dashboard.time")}:</strong> {printData.time}
               </span>
             </div>
-            {printData.invoiceSerial && (
-              <div
-                style={{
-                  marginBottom: "0.8mm",
-                  fontSize: "7pt",
-                  fontWeight: "bold",
-                  direction: "ltr",
-                  textAlign: direction === "rtl" ? "right" : "left",
-                }}
-              >
-                {t("dashboard.invoiceSerial")}: {printData.invoiceSerial}
-              </div>
-            )}
+            <div
+              style={{
+                marginBottom: "0.8mm",
+                fontSize: "7pt",
+                fontWeight: "bold",
+                direction: "ltr",
+                textAlign: direction === "rtl" ? "right" : "left",
+              }}
+            >
+              {t("dashboard.invoiceSerial")}:{" "}
+              {printData.invoiceSerial ||
+                formatQueueNumber(printData.queueNumber) ||
+                "—"}
+            </div>
             <div
               style={{
                 display: "grid",

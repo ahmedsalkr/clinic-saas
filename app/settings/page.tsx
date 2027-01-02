@@ -173,6 +173,12 @@ export default function ClinicSettingsPage() {
     error: boolean;
   } | null>(null);
   const [isBackingUp, setIsBackingUp] = useState(false);
+  const [invoiceSerialToast, setInvoiceSerialToast] = useState<{
+    message: string;
+    error: boolean;
+  } | null>(null);
+  const [isResettingInvoiceSerial, setIsResettingInvoiceSerial] =
+    useState(false);
   const backupFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -669,20 +675,30 @@ export default function ClinicSettingsPage() {
     }
   };
 
-  const resetInvoiceSerial = () => {
-    if (
-      !serviceClinicId ||
-      !window.confirm(t("settings.invoiceSerialResetConfirm"))
-    ) {
-      return;
-    }
+  const resetInvoiceSerial = async () => {
+    if (!serviceClinicId || !isOnline || isResettingInvoiceSerial) return;
+    if (!window.confirm(t("settings.invoiceSerialResetConfirm"))) return;
 
+    setInvoiceSerialToast(null);
+    setIsResettingInvoiceSerial(true);
     try {
-      localStorage.removeItem(`clinic:${serviceClinicId}:invoice-serial`);
-      alert(t("settings.invoiceSerialResetSuccess"));
+      const { error } = await getSupabaseClient().rpc(
+        "reset_invoice_serial",
+        { p_clinic_id: serviceClinicId },
+      );
+      if (error) throw error;
+      setInvoiceSerialToast({
+        message: t("settings.invoiceSerialResetSuccess"),
+        error: false,
+      });
     } catch (error) {
-      console.error("Unable to reset the local invoice serial.", error);
-      alert(t("settings.invoiceSerialResetError"));
+      console.error("Unable to reset the central invoice serial.", error);
+      setInvoiceSerialToast({
+        message: t("settings.invoiceSerialResetError"),
+        error: true,
+      });
+    } finally {
+      setIsResettingInvoiceSerial(false);
     }
   };
 
@@ -782,13 +798,41 @@ export default function ClinicSettingsPage() {
               {t("settings.invoiceSerialDescription")}
             </p>
           </div>
+          {!isOnline && (
+            <p role="status" className="rounded-lg bg-orange-100 p-3 text-orange-900">
+              {t("settings.invoiceSerialResetOffline")}
+            </p>
+          )}
+          {invoiceSerialToast && (
+            <div
+              className={`fixed bottom-4 start-4 z-50 flex max-w-sm items-start gap-3 rounded-lg p-4 shadow-lg ${
+                invoiceSerialToast.error
+                  ? "bg-red-100 text-red-800"
+                  : "bg-green-100 text-green-800"
+              }`}
+              role={invoiceSerialToast.error ? "alert" : "status"}
+              aria-live={invoiceSerialToast.error ? "assertive" : "polite"}
+            >
+              <span>{invoiceSerialToast.message}</span>
+              <button
+                type="button"
+                aria-label={t("settings.dismissToast")}
+                onClick={() => setInvoiceSerialToast(null)}
+                className="font-bold"
+              >
+                ×
+              </button>
+            </div>
+          )}
           <button
             type="button"
-            disabled={!serviceClinicId}
-            onClick={resetInvoiceSerial}
-            className="rounded-lg bg-amber-100 px-4 py-2 font-bold text-amber-900 hover:bg-amber-200 disabled:opacity-50"
+            disabled={!serviceClinicId || !isOnline || isResettingInvoiceSerial}
+            onClick={() => void resetInvoiceSerial()}
+            className="rounded-lg bg-amber-100 px-4 py-2 font-bold text-amber-900 hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {t("settings.invoiceSerialReset")}
+            {isResettingInvoiceSerial
+              ? t("settings.invoiceSerialResetting")
+              : t("settings.invoiceSerialReset")}
           </button>
         </section>
         <form onSubmit={save} className="space-y-4 rounded-xl bg-white p-6 shadow">
