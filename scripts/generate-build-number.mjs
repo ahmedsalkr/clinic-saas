@@ -2,39 +2,54 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const isBuildNumber = (value) => /^\d+$/.test(value ?? "");
-const configuredBuildNumber = [
-  process.env.GITHUB_RUN_NUMBER,
-  process.env.BUILD_NUMBER,
-].find(isBuildNumber);
+const parseBuildCounter = (value) => {
+  const normalized = value?.trim();
+  if (!/^\d{1,7}$/.test(normalized ?? "")) return null;
 
-let buildNumber = configuredBuildNumber;
+  const number = Number(normalized);
+  return Number.isSafeInteger(number) && number > 0
+    ? String(number)
+    : null;
+};
 
-if (!buildNumber && process.env.VERCEL === "1") {
-  buildNumber = String(Date.now());
+const buildNumberFromCommitSha = (value) => {
+  const shortSha = value?.trim().slice(0, 7);
+  if (!/^[a-f\d]{7}$/i.test(shortSha ?? "")) return null;
+
+  return String((Number.parseInt(shortSha, 16) % 9_999_999) + 1);
+};
+
+let buildNumber = null;
+if (process.env.VERCEL === "1") {
+  buildNumber =
+    parseBuildCounter(process.env.VERCEL_BUILD_NUMBER) ??
+    buildNumberFromCommitSha(process.env.VERCEL_GIT_COMMIT_SHA);
 }
 
 if (!buildNumber) {
   try {
-    buildNumber = execFileSync("git", ["rev-list", "--count", "HEAD"], {
-      encoding: "utf8",
-    }).trim();
-  } catch (error) {
-    console.warn(
-      "Git commit count is unavailable; using the current build timestamp.",
-      error,
+    buildNumber = parseBuildCounter(
+      execFileSync("git", ["rev-list", "--count", "HEAD"], {
+        encoding: "utf8",
+      }),
     );
-    buildNumber = String(Date.now());
+  } catch {
+    console.warn("Git commit count is unavailable; using a deterministic fallback.");
   }
 }
 
-if (!isBuildNumber(buildNumber)) {
-  throw new Error(`Invalid generated build number: ${buildNumber}`);
+if (!buildNumber) {
+  buildNumber =
+    parseBuildCounter(process.env.VERCEL_BUILD_NUMBER) ??
+    parseBuildCounter(process.env.GITHUB_RUN_NUMBER) ??
+    parseBuildCounter(process.env.BUILD_NUMBER) ??
+    buildNumberFromCommitSha(process.env.VERCEL_GIT_COMMIT_SHA) ??
+    "1";
 }
 
 writeFileSync(
-  resolve(process.cwd(), ".clinic-build-number"),
-  `${buildNumber}\n`,
+  resolve(process.cwd(), "lib", "build-number.ts"),
+  `export const BUILD_NUMBER = ${buildNumber};\n`,
   "utf8",
 );
 console.log(`Generated clinic app build number ${buildNumber}.`);

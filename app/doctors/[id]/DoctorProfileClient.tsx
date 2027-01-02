@@ -8,6 +8,12 @@ import {
   getCurrentProfile,
 } from "@/lib/auth";
 import { readLocalRecords } from "@/lib/clinic-sync";
+import {
+  formatDoctorWorkingDays,
+  normalizeDoctorWorkingHours,
+  type DoctorWorkingDay,
+  type DoctorWorkingHours,
+} from "@/lib/doctor-schedule";
 import { navigateTo } from "@/lib/navigation";
 import { useLanguage, useTranslations, type TranslationKey } from "@/components/LanguageProvider";
 import { getLocalDateString } from "@/lib/utils";
@@ -31,6 +37,8 @@ interface Doctor {
   examinationPrice?: number;
   commissionPercentage?: number;
   minDailyGuarantee?: number;
+  workingDays?: DoctorWorkingDay[];
+  workingHours?: DoctorWorkingHours;
   room: string;
   is_emergency?: boolean;
 }
@@ -426,6 +434,17 @@ export default function DoctorProfileClient({
   const todayFinalDue = isPresentToday
     ? Math.max(doctorShare, minDailyGuarantee)
     : 0;
+  const workingDaysLabel =
+    formatDoctorWorkingDays(
+      doctor?.workingDays,
+      t,
+      language === "ar" ? "، " : ", ",
+    ) || t("doctors.scheduleNotSet");
+  const workingHours = normalizeDoctorWorkingHours(doctor?.workingHours);
+  const workingHoursLabel =
+    workingHours.start && workingHours.end
+      ? `${workingHours.start} - ${workingHours.end}`
+      : t("doctors.scheduleNotSet");
 
   if (loading) {
     return (
@@ -497,7 +516,7 @@ export default function DoctorProfileClient({
           </Link>
         </header>
 
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <div className="rounded-xl bg-white p-4 shadow-sm">
             <p className="text-sm text-gray-600">{t("doctors.specialty")}</p>
             <p className="mt-1 font-bold text-gray-900">{doctor.specialty}</p>
@@ -523,6 +542,14 @@ export default function DoctorProfileClient({
               {doctor.examinationPrice ?? doctor.price}{" "}
               {t("common.currency")}
             </p>
+          </div>
+          <div className="rounded-xl bg-white p-4 shadow-sm">
+            <p className="text-sm text-gray-600">{t("doctors.workingDays")}</p>
+            <p className="mt-1 font-bold text-gray-900">{workingDaysLabel}</p>
+            <p className="mt-2 text-sm text-gray-600">
+              {t("doctors.workingHours")}
+            </p>
+            <p className="mt-1 font-bold text-gray-900">{workingHoursLabel}</p>
           </div>
         </section>
 
@@ -597,6 +624,10 @@ export default function DoctorProfileClient({
             className="rounded-xl border border-amber-300 bg-amber-50 p-4 font-semibold text-amber-900"
           >
             {t("doctors.minimumGuaranteeWarning")
+              .replace(
+                "{name}",
+                doctor.name,
+              )
               .replace(
                 "{minimum}",
                 minDailyGuarantee.toLocaleString(

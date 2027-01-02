@@ -1,2 +1,2 @@
 export const APP_VERSION = "v2.4.7";
-export const BUILD_NUMBER = process.env.NEXT_PUBLIC_BUILD_NUMBER ?? "local";
+export { BUILD_NUMBER } from "./build-number";

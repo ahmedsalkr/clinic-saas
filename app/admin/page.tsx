@@ -7,6 +7,12 @@ import {
   getCurrentProfile,
 } from "@/lib/auth";
 import { readLocalRecords, saveLocalRecords } from "@/lib/clinic-sync";
+import {
+  formatDoctorWorkingDays,
+  normalizeDoctorWorkingHours,
+  type DoctorWorkingDay,
+  type DoctorWorkingHours,
+} from "@/lib/doctor-schedule";
 import { navigateTo } from "@/lib/navigation";
 import { useSafeNavigation } from "@/lib/use-safe-navigation";
 import { useLanguage, useTranslations } from "@/components/LanguageProvider";
@@ -39,6 +45,8 @@ interface Doctor {
   price: number;
   commissionPercentage?: number;
   minDailyGuarantee?: number;
+  workingDays?: DoctorWorkingDay[];
+  workingHours?: DoctorWorkingHours;
   room: string;
   is_emergency?: boolean;
 }
@@ -1217,13 +1225,45 @@ export default function AdminDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {doctorPerformance.map((performance) => (
-                  <tr
-                    key={performance.doctor.id}
-                    className="border-t border-gray-200 dark:border-gray-700"
-                  >
+                {doctorPerformance.map((performance) => {
+                  const workingDays = formatDoctorWorkingDays(
+                    performance.doctor.workingDays,
+                    t,
+                    language === "ar" ? "، " : ", ",
+                  );
+                  const workingHours = normalizeDoctorWorkingHours(
+                    performance.doctor.workingHours,
+                  );
+                  const minimumGuaranteeWarning = t(
+                    "doctors.minimumGuaranteeWarning",
+                  )
+                    .replace("{name}", performance.doctor.name)
+                    .replace(
+                      "{minimum}",
+                      String(performance.minDailyGuarantee),
+                    )
+                    .replace(
+                      "{difference}",
+                      String(performance.minimumDifference),
+                    );
+
+                  return (
+                    <tr
+                      key={performance.doctor.id}
+                      className="border-t border-gray-200 dark:border-gray-700"
+                    >
                     <td className="p-3 font-semibold text-gray-900 dark:text-gray-100">
                       <div>{performance.doctor.name}</div>
+                      <p className="mt-1 text-xs font-normal text-gray-600 dark:text-gray-300">
+                        {t("doctors.workingDays")}:{" "}
+                        {workingDays || t("doctors.scheduleNotSet")}
+                      </p>
+                      <p className="text-xs font-normal text-gray-600 dark:text-gray-300">
+                        {t("doctors.workingHours")}:{" "}
+                        {workingHours.start && workingHours.end
+                          ? `${workingHours.start} - ${workingHours.end}`
+                          : t("doctors.scheduleNotSet")}
+                      </p>
                       {performance.workDays > 1 && (
                         <details className="mt-1 text-xs font-normal">
                           <summary className="cursor-pointer text-blue-700 dark:text-blue-300">
@@ -1288,16 +1328,8 @@ export default function AdminDashboard() {
                       {performance.minimumDifference > 0 ? (
                         <span
                           role="img"
-                          aria-label={t("doctors.guaranteeWarning")}
-                          title={t("doctors.minimumGuaranteeWarning")
-                            .replace(
-                              "{minimum}",
-                              String(performance.minDailyGuarantee),
-                            )
-                            .replace(
-                              "{difference}",
-                              String(performance.minimumDifference),
-                            )}
+                          aria-label={minimumGuaranteeWarning}
+                          title={minimumGuaranteeWarning}
                           className="font-semibold text-amber-700 dark:text-amber-300"
                         >
                           ⚠️ {performance.minimumDifference}{" "}
@@ -1321,8 +1353,9 @@ export default function AdminDashboard() {
                         {t("doctors.viewProfile")}
                       </button>
                     </td>
-                  </tr>
-                ))}
+                    </tr>
+                  );
+                })}
                 {doctorPerformance.length === 0 && (
                   <tr>
                     <td colSpan={9} className="p-6 text-center text-gray-500">
