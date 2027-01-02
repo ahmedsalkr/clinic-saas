@@ -58,12 +58,31 @@ interface InvoiceItem {
   masterId: string | null;
   name: string;
   unitPrice: number;
+  defaultUnitPrice?: number;
   quantity: number;
   isCustom: boolean;
   doctorName?: string;
   room?: string;
   totalPrice?: number;
 }
+
+interface PaymentBreakdown {
+  cash: number;
+  electronic: number;
+  method: string;
+}
+
+interface PaymentTransaction {
+  type: "payment" | "refund";
+  amount: number;
+  cash: number;
+  electronic: number;
+  method: string;
+  date: string;
+  time: string;
+}
+
+type PaymentMode = "cash" | "electronic" | "split";
 
 interface Patient {
   id: string;
@@ -87,6 +106,12 @@ interface Patient {
   status?: "paid" | "refunded" | "swapped" | "pending";
   addedBy?: string;
   paymentMethod?: string;
+  paymentBreakdown?: PaymentBreakdown;
+  discountAmount?: number;
+  paidAmount?: number;
+  remainingBalance?: number;
+  invoiceSerial?: string;
+  paymentTransactions?: PaymentTransaction[];
 }
 
 interface Doctor {
@@ -137,6 +162,116 @@ function translatePaymentMethod(
 
 function calculateServiceTotal(quantity: number, unitPrice: number) {
   return Math.round(quantity * unitPrice * 100) / 100;
+}
+
+function getPaymentAmounts(
+  total: number,
+  discount: number,
+  mode: PaymentMode,
+  cashInput: string,
+  electronicInput: string,
+) {
+  const due = Math.max(0, total - discount);
+  return {
+    cash:
+      mode === "cash"
+        ? cashInput.trim() === ""
+          ? due
+          : Number(cashInput)
+        : mode === "split"
+          ? cashInput.trim() === ""
+            ? 0
+            : Number(cashInput)
+          : 0,
+    electronic:
+      mode === "electronic"
+        ? electronicInput.trim() === ""
+          ? due
+          : Number(electronicInput)
+        : mode === "split"
+          ? electronicInput.trim() === ""
+            ? 0
+            : Number(electronicInput)
+          : 0,
+  };
+}
+
+function getPatientPaymentSummary(patient: Patient) {
+  const parsedTotal = Number(patient.price);
+  const total = Number.isFinite(parsedTotal) ? Math.max(0, parsedTotal) : 0;
+  const discount =
+    typeof patient.discountAmount === "number" &&
+    Number.isFinite(patient.discountAmount)
+      ? Math.max(0, patient.discountAmount)
+      : 0;
+  const paid =
+    typeof patient.paidAmount === "number" && Number.isFinite(patient.paidAmount)
+      ? Math.max(0, patient.paidAmount)
+      : patient.status === "refunded"
+        ? 0
+        : Math.max(0, total - discount);
+  const remaining =
+    typeof patient.remainingBalance === "number" &&
+    Number.isFinite(patient.remainingBalance)
+      ? patient.remainingBalance
+      : calculateServiceTotal(1, total - discount - paid);
+
+  return { total, discount, paid, remaining };
+}
+
+function getPatientPaymentBreakdown(patient: Patient): PaymentBreakdown {
+  if (patient.paymentBreakdown) return patient.paymentBreakdown;
+  const { paid } = getPatientPaymentSummary(patient);
+  const method = patient.paymentMethod ?? "كاش";
+  return method === "كاش"
+    ? { cash: paid, electronic: 0, method }
+    : { cash: 0, electronic: paid, method };
+}
+
+function getPatientPaymentTransactions(patient: Patient): PaymentTransaction[] {
+  if (patient.paymentTransactions) return patient.paymentTransactions;
+  const { paid } = getPatientPaymentSummary(patient);
+  if (paid <= 0) return [];
+  const breakdown = getPatientPaymentBreakdown(patient);
+  return [
+    {
+      type: "payment",
+      amount: paid,
+      ...breakdown,
+      date: patient.date,
+      time: patient.time,
+    },
+  ];
+}
+
+function getPatientRevenueOnDate(patient: Patient, date: string) {
+  if (patient.paymentTransactions) {
+    return patient.paymentTransactions
+      .filter((transaction) => transaction.date === date)
+      .reduce(
+        (total, transaction) =>
+          total + (transaction.type === "refund" ? -transaction.amount : transaction.amount),
+        0,
+      );
+  }
+
+  if (patient.date !== date || patient.status === "refunded") return 0;
+  return getPatientPaymentSummary(patient).paid;
+}
+
+function nextInvoiceSerial(clinicId: string) {
+  if (!clinicId) throw new Error("A clinic must be selected before issuing an invoice.");
+
+  const storageKey = `clinic:${clinicId}:invoice-serial`;
+  const storedValue = localStorage.getItem(storageKey);
+  const currentValue = storedValue === null ? 0 : Number(storedValue);
+  if (!Number.isSafeInteger(currentValue) || currentValue < 0) {
+    throw new Error("The clinic invoice serial counter is invalid.");
+  }
+
+  const nextValue = currentValue + 1;
+  localStorage.setItem(storageKey, String(nextValue));
+  return `INV-${String(nextValue).padStart(4, "0")}`;
 }
 
 function getPatientInvoiceItems(patient: Patient) {
@@ -342,7 +477,14 @@ export default function Home() {
 
   // حالة لإظهار الاقتراحات
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState("كاش");
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>("cash");
+  const [electronicMethod, setElectronicMethod] = useState("فيزا");
+  const [discountInput, setDiscountInput] = useState("");
+  const [cashAmountInput, setCashAmountInput] = useState("");
+  const [electronicAmountInput, setElectronicAmountInput] = useState("");
+  const [settlementPatientId, setSettlementPatientId] = useState("");
+  const [settlementAmountInput, setSettlementAmountInput] = useState("");
+  const [settlementMethod, setSettlementMethod] = useState("كاش");
 
   useEffect(() => {
     let active = true;
@@ -513,6 +655,7 @@ export default function Home() {
             ? getClinicServiceDisplayName(service, language)
             : name,
           unitPrice: service?.default_price ?? price,
+          defaultUnitPrice: service?.default_price ?? price,
           quantity: 1,
           isCustom: service ? !service.master_id : true,
           doctorName: referringDoctor?.name,
@@ -607,6 +750,19 @@ export default function Home() {
       ),
       1,
     );
+    const discountAmount =
+      discountInput.trim() === "" ? 0 : Number(discountInput);
+    const paymentAmounts = getPaymentAmounts(
+      totalAmount,
+      discountAmount,
+      paymentMode,
+      cashAmountInput,
+      electronicAmountInput,
+    );
+    const paidAmount = calculateServiceTotal(
+      1,
+      paymentAmounts.cash + paymentAmounts.electronic,
+    );
     if (
       !patientName ||
       invoiceItems.length === 0 ||
@@ -624,6 +780,32 @@ export default function Home() {
       alert(t("dashboard.patientServiceAndPriceRequired"));
       return;
     }
+    if (
+      !Number.isFinite(discountAmount) ||
+      discountAmount < 0 ||
+      discountAmount > totalAmount ||
+      !Number.isFinite(paymentAmounts.cash) ||
+      paymentAmounts.cash < 0 ||
+      !Number.isFinite(paymentAmounts.electronic) ||
+      paymentAmounts.electronic < 0
+    ) {
+      alert(t("dashboard.paymentAmountsInvalid"));
+      return;
+    }
+    const modifiedItems = invoiceItems.filter(
+      (item) =>
+        item.defaultUnitPrice !== undefined &&
+        item.unitPrice !== item.defaultUnitPrice,
+    );
+    for (const item of modifiedItems) {
+      if (
+        !window.confirm(
+          t("dashboard.modifiedPriceConfirm").replace("{item}", item.name),
+        )
+      ) {
+        return;
+      }
+    }
     if (patientSubmitStarted.current) return;
 
     patientSubmitStarted.current = true;
@@ -632,6 +814,34 @@ export default function Home() {
 
     try {
       const now = new Date();
+      const invoiceDate = getLocalDateString(now);
+      const invoiceTime = now.toLocaleTimeString(
+        language === "ar" ? "ar-EG" : "en-US",
+        { hour: "2-digit", minute: "2-digit" },
+      );
+      const paymentMethod =
+        paymentMode === "cash"
+          ? "كاش"
+          : paymentMode === "split"
+            ? "split"
+            : electronicMethod;
+      const paymentBreakdown: PaymentBreakdown = {
+        cash: paymentAmounts.cash,
+        electronic: paymentAmounts.electronic,
+        method: paymentMode === "cash" ? "كاش" : electronicMethod,
+      };
+      const paymentTransactions: PaymentTransaction[] =
+        paidAmount > 0
+          ? [
+              {
+                type: "payment",
+                amount: paidAmount,
+                ...paymentBreakdown,
+                date: invoiceDate,
+                time: invoiceTime,
+              },
+            ]
+          : [];
 
       const categories = Array.from(
         new Set(invoiceItems.map((item) => item.category)),
@@ -662,11 +872,8 @@ export default function Home() {
         service: invoiceItems.map((item) => item.name).join("، "),
         price: String(totalAmount),
         queueNumber,
-        date: getLocalDateString(now),
-        time: now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
+        date: invoiceDate,
+        time: invoiceTime,
         status: "paid",
         doctorName: doctorNames.join("، ") || undefined,
         procedureDetails: procedureDetails.trim(),
@@ -680,7 +887,16 @@ export default function Home() {
         totalPrice: totalAmount,
         items: invoiceItems.map((item) => ({ ...item })),
         addedBy: localStorage.getItem("userName") || t("dashboard.unknown"),
-        paymentMethod: paymentMethod,
+        paymentMethod,
+        paymentBreakdown,
+        discountAmount,
+        paidAmount,
+        remainingBalance: calculateServiceTotal(
+          1,
+          totalAmount - discountAmount - paidAmount,
+        ),
+        invoiceSerial: nextInvoiceSerial(clinicWorkspaceId),
+        paymentTransactions,
       };
 
       const savedPatients = readLocalRecords("patients");
@@ -743,7 +959,11 @@ export default function Home() {
         supply: false,
       });
       setProcedureDetails("");
-      setPaymentMethod("كاش");
+      setPaymentMode("cash");
+      setElectronicMethod("فيزا");
+      setDiscountInput("");
+      setCashAmountInput("");
+      setElectronicAmountInput("");
 
       // Allow the print view to render before opening the print dialog.
       await new Promise<void>((resolve) => window.setTimeout(resolve, 500));
@@ -778,58 +998,265 @@ export default function Home() {
     window.setTimeout(() => window.print(), 300);
   };
 
-  // دالة استرجاع المبلغ (إلغاء الكشف)
-const handleRefund = (patientToRefund: Patient) => {
-  const refundConfirmation = t("dashboard.refundConfirm")
-    .replace("{price}", patientToRefund.price)
-    .replace("{name}", patientToRefund.name);
-  if (confirm(refundConfirmation)) {
-    // تحديث حالة المريض إلى "مسترجع"
-    const updatedPatients = patientsList.map((p): Patient =>
-      p.id === patientToRefund.id
+  const persistPatientUpdates = (updatedPatients: Patient[]) => {
+    saveLocalRecords("patients", [...updatedPatients].reverse());
+    setPatientsList(updatedPatients);
+    void syncClinicNow();
+  };
+
+  const handleRefund = (patientToRefund: Patient) => {
+    if (patientToRefund.status === "refunded") return;
+    const refundAmount = getPatientPaymentSummary(patientToRefund).paid;
+    const refundConfirmation = t("dashboard.refundConfirm")
+      .replace("{price}", String(refundAmount))
+      .replace("{name}", patientToRefund.name);
+    if (!window.confirm(refundConfirmation)) return;
+
+    const now = new Date();
+    const date = getLocalDateString(now);
+    const time = now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const updatedPatients = patientsList.map((patient): Patient => {
+      if (patient.id !== patientToRefund.id) return patient;
+      const breakdown = getPatientPaymentBreakdown(patient);
+      const transactions = getPatientPaymentTransactions(patient);
+      return {
+        ...patient,
+        service: "تم الاسترجاع",
+        price: "0",
+        totalPrice: 0,
+        discountAmount: 0,
+        paidAmount: 0,
+        remainingBalance: 0,
+        paymentBreakdown: {
+          cash: 0,
+          electronic: 0,
+          method: breakdown.method,
+        },
+        paymentTransactions:
+          refundAmount > 0
+            ? [
+                ...transactions,
+                {
+                  type: "refund",
+                  amount: refundAmount,
+                  ...breakdown,
+                  date,
+                  time,
+                },
+              ]
+            : transactions,
+        status: "refunded",
+      };
+    });
+
+    try {
+      persistPatientUpdates(updatedPatients);
+      alert(t("dashboard.refundSuccess"));
+    } catch (error) {
+      console.error("Unable to save the patient refund.", error);
+      alert(t("dashboard.savePatientError"));
+    }
+  };
+
+  const handleSwap = (patientToSwap: Patient) => {
+    const newService = window.prompt(
+      t("dashboard.newServicePrompt"),
+      patientToSwap.service,
+    );
+    if (!newService || newService === patientToSwap.service) return;
+    const newPriceInput = window.prompt(t("dashboard.newPricePrompt"), "150");
+    if (newPriceInput === null || newPriceInput.trim() === "") return;
+    const newPrice = Number(newPriceInput);
+    if (!Number.isFinite(newPrice) || newPrice < 0) {
+      alert(t("dashboard.paymentAmountsInvalid"));
+      return;
+    }
+
+    const summary = getPatientPaymentSummary(patientToSwap);
+    const discountAmount = Math.min(summary.discount, newPrice);
+    const updatedPatients = patientsList.map((patient): Patient =>
+      patient.id === patientToSwap.id
         ? {
-            ...p,
-            service: "تم الاسترجاع",
-            price: "0",
-            status: "refunded",
-            addedBy: p.addedBy,
+            ...patient,
+            service: newService,
+            price: String(newPrice),
+            totalPrice: newPrice,
+            discountAmount,
+            paidAmount: summary.paid,
+            remainingBalance: calculateServiceTotal(
+              1,
+              newPrice - discountAmount - summary.paid,
+            ),
+            paymentBreakdown: getPatientPaymentBreakdown(patient),
+            paymentTransactions: getPatientPaymentTransactions(patient),
+            status: "swapped",
+            doctorName: "تم الاستبدال",
+            room: "",
           }
-        : p
+        : patient,
     );
 
-    setPatientsList(updatedPatients);
-    // إعادة حفظ القائمة في المتصفح
-    saveLocalRecords("patients", [...updatedPatients].reverse());
-    alert(t("dashboard.refundSuccess"));
-  }
-};
-
-// دالة استبدال الكشف
-const handleSwap = (patientToSwap: Patient) => {
-  const newService = prompt(t("dashboard.newServicePrompt"), patientToSwap.service);
-  if (newService && newService !== patientToSwap.service) {
-    const newPrice = prompt(t("dashboard.newPricePrompt"), "150");
-    if (newPrice) {
-      const updatedPatients = patientsList.map((p): Patient =>
-        p.id === patientToSwap.id
-          ? {
-              ...p,
-              service: newService,
-              price: newPrice,
-              status: "swapped",
-              doctorName: "تم الاستبدال",
-              room: "",
-              addedBy: p.addedBy,
-            }
-          : p
-      );
-
-      setPatientsList(updatedPatients);
-      saveLocalRecords("patients", [...updatedPatients].reverse());
+    try {
+      persistPatientUpdates(updatedPatients);
       alert(t("dashboard.replaceSuccess"));
+    } catch (error) {
+      console.error("Unable to save the replaced patient service.", error);
+      alert(t("dashboard.savePatientError"));
     }
-  }
-};
+  };
+
+  const handleSettleDebt = (patient: Patient) => {
+    const amount = Number(settlementAmountInput);
+    const balance = getPatientPaymentSummary(patient);
+    if (
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      amount > balance.remaining
+    ) {
+      alert(t("dashboard.settlementAmountInvalid"));
+      return;
+    }
+
+    const cash = settlementMethod === "كاش" ? amount : 0;
+    const electronic = cash === 0 ? amount : 0;
+    const now = new Date();
+    const date = getLocalDateString(now);
+    const time = now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const updatedPatients = patientsList.map((currentPatient): Patient => {
+      if (currentPatient.id !== patient.id) return currentPatient;
+      const currentBreakdown = getPatientPaymentBreakdown(currentPatient);
+      const paidAmount = calculateServiceTotal(1, balance.paid + amount);
+      const paymentBreakdown = {
+        cash: calculateServiceTotal(1, currentBreakdown.cash + cash),
+        electronic: calculateServiceTotal(
+          1,
+          currentBreakdown.electronic + electronic,
+        ),
+        method:
+          electronic > 0 ? settlementMethod : currentBreakdown.method,
+      };
+      const transactions = getPatientPaymentTransactions(currentPatient);
+      return {
+        ...currentPatient,
+        paidAmount,
+        remainingBalance: calculateServiceTotal(
+          1,
+          balance.total - balance.discount - paidAmount,
+        ),
+        paymentBreakdown,
+        paymentMethod:
+          paymentBreakdown.cash > 0 && paymentBreakdown.electronic > 0
+            ? "split"
+            : paymentBreakdown.electronic > 0
+              ? paymentBreakdown.method
+              : "كاش",
+        paymentTransactions: [
+          ...transactions,
+          {
+            type: "payment",
+            amount,
+            cash,
+            electronic,
+            method: settlementMethod,
+            date,
+            time,
+          },
+        ],
+      };
+    });
+
+    try {
+      persistPatientUpdates(updatedPatients);
+      setSettlementPatientId("");
+      setSettlementAmountInput("");
+    } catch (error) {
+      console.error("Unable to save the debt settlement.", error);
+      alert(t("dashboard.savePatientError"));
+    }
+  };
+
+  const handleRefundCredit = (patient: Patient) => {
+    const summary = getPatientPaymentSummary(patient);
+    const refundAmount = Math.max(0, -summary.remaining);
+    if (
+      refundAmount <= 0 ||
+      !window.confirm(
+        t("dashboard.creditRefundConfirm")
+          .replace("{amount}", String(refundAmount))
+          .replace("{name}", patient.name),
+      )
+    ) {
+      return;
+    }
+
+    const now = new Date();
+    const date = getLocalDateString(now);
+    const time = now.toLocaleTimeString(language === "ar" ? "ar-EG" : "en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const updatedPatients = patientsList.map((currentPatient): Patient => {
+      if (currentPatient.id !== patient.id) return currentPatient;
+      const currentBreakdown = getPatientPaymentBreakdown(currentPatient);
+      const cashRefund = Math.min(currentBreakdown.cash, refundAmount);
+      const electronicRefund = Math.min(
+        currentBreakdown.electronic,
+        refundAmount - cashRefund,
+      );
+      const paidAmount = calculateServiceTotal(
+        1,
+        summary.paid - refundAmount,
+      );
+      const paymentBreakdown = {
+        cash: calculateServiceTotal(1, currentBreakdown.cash - cashRefund),
+        electronic: calculateServiceTotal(
+          1,
+          currentBreakdown.electronic - electronicRefund,
+        ),
+        method: currentBreakdown.method,
+      };
+      return {
+        ...currentPatient,
+        paidAmount,
+        remainingBalance: calculateServiceTotal(
+          1,
+          summary.total - summary.discount - paidAmount,
+        ),
+        paymentBreakdown,
+        paymentMethod:
+          paymentBreakdown.cash > 0 && paymentBreakdown.electronic > 0
+            ? "split"
+            : paymentBreakdown.electronic > 0
+              ? paymentBreakdown.method
+              : "كاش",
+        paymentTransactions: [
+          ...getPatientPaymentTransactions(currentPatient),
+          {
+            type: "refund",
+            amount: refundAmount,
+            cash: cashRefund,
+            electronic: electronicRefund,
+            method: currentBreakdown.method,
+            date,
+            time,
+          },
+        ],
+      };
+    });
+
+    try {
+      persistPatientUpdates(updatedPatients);
+    } catch (error) {
+      console.error("Unable to save the credit refund.", error);
+      alert(t("dashboard.savePatientError"));
+    }
+  };
 
   // دالة اختيار مريض سابق
   const selectPreviousPatient = (p: Patient) => {
@@ -882,15 +1309,37 @@ const handleSwap = (patientToSwap: Patient) => {
     );
   });
 
-  const todayRevenue = visibleDailyLogPatients
-    .filter((p) => p.date === todayDate)
-    .reduce((sum, p) => sum + Number(p.price), 0);
+  const todayRevenue = visibleDailyLogPatients.reduce(
+    (sum, patient) => sum + getPatientRevenueOnDate(patient, todayDate),
+    0,
+  );
   const totalAmount = calculateServiceTotal(
     invoiceItems.reduce(
       (sum, item) => sum + item.unitPrice * item.quantity,
       0,
     ),
     1,
+  );
+  const previewDiscountAmount = Number.isFinite(Number(discountInput))
+    ? Number(discountInput)
+    : 0;
+  const previewPaymentAmounts = getPaymentAmounts(
+    totalAmount,
+    previewDiscountAmount,
+    paymentMode,
+    cashAmountInput,
+    electronicAmountInput,
+  );
+  const previewPaidAmount = calculateServiceTotal(
+    1,
+    [previewPaymentAmounts.cash, previewPaymentAmounts.electronic].reduce(
+      (sum, amount) => sum + (Number.isFinite(amount) ? amount : 0),
+      0,
+    ),
+  );
+  const previewRemainingBalance = calculateServiceTotal(
+    1,
+    totalAmount - previewDiscountAmount - previewPaidAmount,
   );
   const serviceCategories: InvoiceCategory[] = [
     "consultation",
@@ -901,13 +1350,19 @@ const handleSwap = (patientToSwap: Patient) => {
     "supply",
   ];
   const receiptItems = printData?.items ?? [];
+  const receiptPaymentSummary = printData
+    ? getPatientPaymentSummary(printData)
+    : null;
+  const receiptPaymentBreakdown = printData
+    ? getPatientPaymentBreakdown(printData)
+    : null;
   const receiptCategoryCount = new Set(
     receiptItems.map((item) => item.category),
   ).size;
   const receiptScale = Math.min(
     1,
     90 /
-      (41 +
+      (47 +
         receiptItems.length * 3 +
         receiptCategoryCount * 2),
   );
@@ -1294,6 +1749,7 @@ const handleSwap = (patientToSwap: Patient) => {
                                 : "dashboard.consultation",
                             )} - ${selectedDoctor.name}`,
                             unitPrice: selectedDoctor.price,
+                            defaultUnitPrice: selectedDoctor.price,
                             quantity: 1,
                             isCustom: false,
                             doctorName: selectedDoctor.name,
@@ -1775,6 +2231,8 @@ const handleSwap = (patientToSwap: Patient) => {
                                                           name,
                                                           unitPrice:
                                                             service.default_price,
+                                                          defaultUnitPrice:
+                                                            service.default_price,
                                                           quantity: 1,
                                                           isCustom:
                                                             !service.master_id,
@@ -2080,8 +2538,12 @@ const handleSwap = (patientToSwap: Patient) => {
                           </tr>
                         </thead>
                         <tbody>
-                          {invoiceItems.map((item) => (
-                            <tr key={item.id} className="border-b">
+                          {invoiceItems.map((item) => {
+                            const priceModified =
+                              item.defaultUnitPrice !== undefined &&
+                              item.unitPrice !== item.defaultUnitPrice;
+                            return (
+                              <tr key={item.id} className="border-b">
                               <td className="p-2">
                                 {getInvoiceCategoryLabel(item.category, t)}
                               </td>
@@ -2129,9 +2591,22 @@ const handleSwap = (patientToSwap: Patient) => {
                                       ),
                                     );
                                   }}
-                                  className="w-28 rounded border border-gray-300 p-1 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:border-gray-600"
+                                  className={`w-28 rounded border p-1 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 ${
+                                    priceModified
+                                      ? "border-amber-500 bg-amber-50 dark:border-amber-400"
+                                      : "border-gray-300 dark:border-gray-600"
+                                  }`}
                                   aria-label={`${t("dashboard.unitPrice")} ${item.name}`}
                                 />
+                                {priceModified && (
+                                  <span
+                                    className="ms-1 font-bold text-amber-700"
+                                    aria-label={t("dashboard.modifiedPriceIndicator")}
+                                    title={t("dashboard.modifiedPriceIndicator")}
+                                  >
+                                    !
+                                  </span>
+                                )}
                               </td>
                               <td className="p-2">
                                 {calculateServiceTotal(
@@ -2155,8 +2630,9 @@ const handleSwap = (patientToSwap: Patient) => {
                                   {t("dashboard.removeItem")}
                                 </button>
                               </td>
-                            </tr>
-                          ))}
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -2171,20 +2647,145 @@ const handleSwap = (patientToSwap: Patient) => {
               </section>
               {/* وسيلة الدفع */}
 
-              <div>
-  <label className="block text-gray-700 font-semibold mb-1">{t("dashboard.paymentMethod")}</label>
-  <select
-  value={paymentMethod}
-  onChange={(e) => setPaymentMethod(e.target.value)}
-  className="w-full border border-gray-300 rounded-lg p-2 bg-white text-gray-800 focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white dark:border-gray-600"
->
-  <option value="كاش">{t("dashboard.cash")}</option>
-  <option value="فيزا">{t("dashboard.card")}</option>
-  <option value="انستاباي">{t("dashboard.instapay")}</option>
-  <option value="محفظة إلكترونية">{t("dashboard.wallet")}</option>
-  <option value="تحويل بنكي">{t("dashboard.bankTransfer")}</option>
-</select>
-</div>
+              <section className="space-y-3 rounded-lg border border-gray-200 p-3">
+                <label className="block font-semibold text-gray-700">
+                  {t("dashboard.paymentMethod")}
+                  <select
+                    value={paymentMode}
+                    onChange={(event) =>
+                      setPaymentMode(event.target.value as PaymentMode)
+                    }
+                    className="mt-1 w-full rounded-lg border border-gray-300 bg-white p-2 text-gray-800 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                  >
+                    <option value="cash">{t("dashboard.fullCash")}</option>
+                    <option value="electronic">
+                      {t("dashboard.fullElectronic")}
+                    </option>
+                    <option value="split">{t("dashboard.splitPayment")}</option>
+                  </select>
+                </label>
+                {paymentMode !== "split" && (
+                  <label className="block font-semibold text-gray-700">
+                    {t("dashboard.paidAmount")}
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={
+                        paymentMode === "cash"
+                          ? cashAmountInput ||
+                            String(
+                              Math.max(
+                                0,
+                                totalAmount - previewDiscountAmount,
+                              ),
+                            )
+                          : electronicAmountInput ||
+                            String(
+                              Math.max(
+                                0,
+                                totalAmount - previewDiscountAmount,
+                              ),
+                            )
+                      }
+                      onChange={(event) =>
+                        paymentMode === "cash"
+                          ? setCashAmountInput(event.target.value)
+                          : setElectronicAmountInput(event.target.value)
+                      }
+                      className="mt-1 w-full rounded-lg border border-gray-300 p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                    />
+                  </label>
+                )}
+                {paymentMode === "split" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block font-semibold text-gray-700">
+                      {t("dashboard.cashAmount")}
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={cashAmountInput}
+                        onChange={(event) =>
+                          setCashAmountInput(event.target.value)
+                        }
+                        className="mt-1 w-full rounded-lg border border-gray-300 p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                      />
+                    </label>
+                    <label className="block font-semibold text-gray-700">
+                      {t("dashboard.electronicAmount")}
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={electronicAmountInput}
+                        onChange={(event) =>
+                          setElectronicAmountInput(event.target.value)
+                        }
+                        className="mt-1 w-full rounded-lg border border-gray-300 p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                      />
+                    </label>
+                  </div>
+                )}
+                {(paymentMode === "electronic" ||
+                  paymentMode === "split") && (
+                  <label className="block font-semibold text-gray-700">
+                    {t("dashboard.electronicMethod")}
+                    <select
+                      value={electronicMethod}
+                      onChange={(event) =>
+                        setElectronicMethod(event.target.value)
+                      }
+                      className="mt-1 w-full rounded-lg border border-gray-300 bg-white p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                    >
+                      <option value="فيزا">{t("dashboard.card")}</option>
+                      <option value="محفظة إلكترونية">
+                        {t("dashboard.wallet")}
+                      </option>
+                      <option value="انستاباي">
+                        {t("dashboard.instapay")}
+                      </option>
+                      <option value="تحويل بنكي">
+                        {t("dashboard.bankTransfer")}
+                      </option>
+                    </select>
+                  </label>
+                )}
+                <label className="block font-semibold text-gray-700">
+                  {t("dashboard.discount")}
+                  <input
+                    type="number"
+                    min="0"
+                    max={totalAmount}
+                    step="0.01"
+                    value={discountInput}
+                    onChange={(event) => setDiscountInput(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-gray-300 p-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                  />
+                </label>
+                <div className="grid gap-2 rounded-lg bg-blue-50 p-3 text-sm sm:grid-cols-3">
+                  <div>
+                    {t("dashboard.paidAmount")}:{" "}
+                    <strong>
+                      {previewPaidAmount} {t("common.currency")}
+                    </strong>
+                  </div>
+                  <div>
+                    {t("dashboard.remainingBalance")}:{" "}
+                    <strong>
+                      {Math.abs(previewRemainingBalance)}{" "}
+                      {t("common.currency")}
+                    </strong>
+                  </div>
+                  <div className="font-semibold">
+                    {previewRemainingBalance > 0
+                      ? t("dashboard.debtStatus")
+                      : previewRemainingBalance < 0
+                        ? t("dashboard.creditStatus")
+                        : t("dashboard.paidStatus")}
+                  </div>
+                </div>
+              </section>
 
               {/* زر الحفظ */}
               <button
@@ -2329,6 +2930,8 @@ const handleSwap = (patientToSwap: Patient) => {
                             0,
                           )
                         : p.price;
+                    const financialSummary = getPatientPaymentSummary(p);
+                    const paymentBreakdown = getPatientPaymentBreakdown(p);
                     return (
                     <tr key={idx} className="hover:bg-gray-50">
                       <td className="p-3 border-b font-bold text-blue-600">
@@ -2387,16 +2990,142 @@ const handleSwap = (patientToSwap: Patient) => {
                           </div>
                         )}
                       </td>
-                      <td className="p-3 border-b">{rowPrice} {t("common.currency")}</td>
+                      <td className="p-3 border-b">
+                        <div>
+                          {rowPrice} {t("common.currency")}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {p.status !== "refunded" &&
+                            (financialSummary.remaining > 0 ? (
+                              <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">
+                                {t("dashboard.debtStatus")}
+                              </span>
+                            ) : financialSummary.remaining < 0 ? (
+                              <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-800">
+                                {t("dashboard.creditStatus")}
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">
+                                {t("dashboard.paidStatus")}
+                              </span>
+                            ))}
+                          {financialSummary.discount > 0 && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                              {t("dashboard.discountStatus")}
+                            </span>
+                          )}
+                          {paymentBreakdown.cash > 0 &&
+                            paymentBreakdown.electronic > 0 && (
+                              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">
+                                {t("dashboard.splitStatus")}
+                              </span>
+                            )}
+                        </div>
+                      </td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.date}</td>
                       <td className="p-3 border-b text-sm text-gray-600 dark:text-gray-300">{p.time}</td>
                       <td className="p-3 border-b text-sm">
                         <div className="flex flex-wrap gap-1">
-                          <button onClick={() => handleRefund(p)} className="bg-red-100 text-red-600 px-2 py-1 rounded text-xs hover:bg-red-200">{t("dashboard.refund")}</button>
-                          <button onClick={() => handleSwap(p)} className="bg-blue-100 text-blue-600 px-2 py-1 rounded text-xs hover:bg-blue-200">{t("dashboard.replace")}</button>
-                          <button onClick={() => handlePrintReceipt(p)} className="bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs hover:bg-blue-200">{t("dashboard.printReceipt")}</button>
+                          <button
+                            type="button"
+                            disabled={p.status === "refunded"}
+                            onClick={() => handleRefund(p)}
+                            className="rounded bg-red-100 px-2 py-1 text-xs text-red-600 hover:bg-red-200 disabled:opacity-50"
+                          >
+                            {t("dashboard.refund")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSwap(p)}
+                            className="rounded bg-blue-100 px-2 py-1 text-xs text-blue-600 hover:bg-blue-200"
+                          >
+                            {t("dashboard.replace")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintReceipt(p)}
+                            className="rounded bg-blue-100 px-2 py-1 text-xs text-blue-700 hover:bg-blue-200"
+                          >
+                            {t("dashboard.printReceipt")}
+                          </button>
+                          {financialSummary.remaining > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSettlementPatientId(p.id);
+                                setSettlementAmountInput(
+                                  String(financialSummary.remaining),
+                                );
+                                setSettlementMethod("كاش");
+                              }}
+                              className="rounded bg-green-100 px-2 py-1 text-xs text-green-800 hover:bg-green-200"
+                            >
+                              {t("dashboard.settleDebt")}
+                            </button>
+                          )}
+                          {financialSummary.remaining < 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRefundCredit(p)}
+                              className="rounded bg-purple-100 px-2 py-1 text-xs text-purple-800 hover:bg-purple-200"
+                            >
+                              {t("dashboard.refundCredit")}
+                            </button>
+                          )}
                         </div>
-                        </td>
+                        {settlementPatientId === p.id && (
+                          <div className="mt-2 space-y-2 rounded border p-2">
+                            <input
+                              type="number"
+                              min="0.01"
+                              max={financialSummary.remaining}
+                              step="0.01"
+                              value={settlementAmountInput}
+                              onChange={(event) =>
+                                setSettlementAmountInput(event.target.value)
+                              }
+                              aria-label={t("dashboard.settlementAmount")}
+                              className="w-full rounded border p-1 dark:bg-gray-700 dark:text-white"
+                            />
+                            <select
+                              value={settlementMethod}
+                              onChange={(event) =>
+                                setSettlementMethod(event.target.value)
+                              }
+                              aria-label={t("dashboard.electronicMethod")}
+                              className="w-full rounded border p-1 dark:bg-gray-700 dark:text-white"
+                            >
+                              <option value="كاش">{t("dashboard.cash")}</option>
+                              <option value="فيزا">{t("dashboard.card")}</option>
+                              <option value="محفظة إلكترونية">
+                                {t("dashboard.wallet")}
+                              </option>
+                              <option value="انستاباي">
+                                {t("dashboard.instapay")}
+                              </option>
+                              <option value="تحويل بنكي">
+                                {t("dashboard.bankTransfer")}
+                              </option>
+                            </select>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleSettleDebt(p)}
+                                className="rounded bg-green-700 px-2 py-1 text-xs font-semibold text-white"
+                              >
+                                {t("dashboard.confirmSettlement")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSettlementPatientId("")}
+                                className="rounded border px-2 py-1 text-xs"
+                              >
+                                {t("common.cancel")}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </td>
                     </tr>
                     );
                   })}
@@ -2518,6 +3247,19 @@ const handleSwap = (patientToSwap: Patient) => {
                 <strong>{t("dashboard.time")}:</strong> {printData.time}
               </span>
             </div>
+            {printData.invoiceSerial && (
+              <div
+                style={{
+                  marginBottom: "0.8mm",
+                  fontSize: "7pt",
+                  fontWeight: "bold",
+                  direction: "ltr",
+                  textAlign: direction === "rtl" ? "right" : "left",
+                }}
+              >
+                {t("dashboard.invoiceSerial")}: {printData.invoiceSerial}
+              </div>
+            )}
             <div
               style={{
                 display: "grid",
@@ -2636,6 +3378,19 @@ const handleSwap = (patientToSwap: Patient) => {
                               }}
                             >
                               {item.unitPrice}
+                              {item.defaultUnitPrice !== undefined &&
+                                item.unitPrice !== item.defaultUnitPrice && (
+                                  <span
+                                    aria-label={t("dashboard.modifiedPriceIndicator")}
+                                    style={{
+                                      marginInlineStart: "1mm",
+                                      color: "#b45309",
+                                      fontWeight: "bold",
+                                    }}
+                                  >
+                                    !
+                                  </span>
+                                )}
                             </td>
                             <td
                               style={{
@@ -2678,12 +3433,63 @@ const handleSwap = (patientToSwap: Patient) => {
               </p>
             )}
             <footer style={{ marginTop: "auto", paddingTop: "1mm" }}>
-              {printData.paymentMethod && (
+              {receiptPaymentBreakdown && (
                 <p style={{ margin: "0 0 0.7mm", fontSize: "7pt" }}>
                   <strong>{t("dashboard.printPaymentMethod")}</strong>{" "}
-                  {translatePaymentMethod(printData.paymentMethod, t)}
+                  {receiptPaymentBreakdown.cash > 0 &&
+                  receiptPaymentBreakdown.electronic > 0
+                    ? t("dashboard.paymentSplit")
+                        .replace(
+                          "{cash}",
+                          String(receiptPaymentBreakdown.cash),
+                        )
+                        .replace(
+                          "{electronic}",
+                          String(receiptPaymentBreakdown.electronic),
+                        )
+                        .replace(
+                          "{method}",
+                          translatePaymentMethod(
+                            receiptPaymentBreakdown.method,
+                            t,
+                          ),
+                        )
+                    : translatePaymentMethod(
+                        receiptPaymentBreakdown.electronic > 0
+                          ? receiptPaymentBreakdown.method
+                          : "كاش",
+                        t,
+                      )}
                 </p>
               )}
+              {receiptPaymentSummary && receiptPaymentSummary.discount > 0 && (
+                <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
+                  <strong>{t("dashboard.discount")}:</strong>{" "}
+                  {receiptPaymentSummary.discount} {t("common.currency")}
+                </p>
+              )}
+              {receiptPaymentSummary && (
+                <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
+                  <strong>{t("dashboard.paidAmount")}:</strong>{" "}
+                  {receiptPaymentSummary.paid} {t("common.currency")}
+                </p>
+              )}
+              {receiptPaymentSummary &&
+                receiptPaymentSummary.remaining > 0 && (
+                  <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
+                    <strong>{t("dashboard.remainingBalance")}:</strong>{" "}
+                    {receiptPaymentSummary.remaining} {t("common.currency")} (
+                    {t("dashboard.debtStatus")})
+                  </p>
+                )}
+              {receiptPaymentSummary &&
+                receiptPaymentSummary.remaining < 0 && (
+                  <p style={{ margin: "0 0 0.5mm", fontSize: "7pt" }}>
+                    <strong>{t("dashboard.creditStatus")}:</strong>{" "}
+                    {Math.abs(receiptPaymentSummary.remaining)}{" "}
+                    {t("common.currency")}
+                  </p>
+                )}
               <div
                 style={{
                   display: "flex",

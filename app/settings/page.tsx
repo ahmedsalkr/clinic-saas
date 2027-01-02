@@ -669,6 +669,23 @@ export default function ClinicSettingsPage() {
     }
   };
 
+  const resetInvoiceSerial = () => {
+    if (
+      !serviceClinicId ||
+      !window.confirm(t("settings.invoiceSerialResetConfirm"))
+    ) {
+      return;
+    }
+
+    try {
+      localStorage.removeItem(`clinic:${serviceClinicId}:invoice-serial`);
+      alert(t("settings.invoiceSerialResetSuccess"));
+    } catch (error) {
+      console.error("Unable to reset the local invoice serial.", error);
+      alert(t("settings.invoiceSerialResetError"));
+    }
+  };
+
   if (isLoading) {
     return (
       <p dir={direction} className="p-8">
@@ -756,6 +773,24 @@ export default function ClinicSettingsPage() {
             userId={serviceUserId}
           />
         )}
+        <section className="space-y-3 rounded-xl bg-white p-6 shadow">
+          <div>
+            <h2 className="text-xl font-bold">
+              {t("settings.invoiceSerialTitle")}
+            </h2>
+            <p className="mt-1 text-sm text-gray-600">
+              {t("settings.invoiceSerialDescription")}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={!serviceClinicId}
+            onClick={resetInvoiceSerial}
+            className="rounded-lg bg-amber-100 px-4 py-2 font-bold text-amber-900 hover:bg-amber-200 disabled:opacity-50"
+          >
+            {t("settings.invoiceSerialReset")}
+          </button>
+        </section>
         <form onSubmit={save} className="space-y-4 rounded-xl bg-white p-6 shadow">
           <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
             {t("settings.clinicCodeHint")}{" "}
