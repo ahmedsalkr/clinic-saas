@@ -20,30 +20,22 @@ const buildNumberFromCommitSha = (value) => {
 };
 
 let buildNumber = null;
-if (process.env.VERCEL === "1") {
-  buildNumber =
-    parseBuildCounter(process.env.VERCEL_BUILD_NUMBER) ??
-    buildNumberFromCommitSha(process.env.VERCEL_GIT_COMMIT_SHA);
-}
-
-if (!buildNumber) {
-  try {
-    buildNumber = parseBuildCounter(
-      execFileSync("git", ["rev-list", "--count", "HEAD"], {
-        encoding: "utf8",
-      }),
-    );
-  } catch {
-    console.warn("Git commit count is unavailable; using a deterministic fallback.");
-  }
+try {
+  buildNumber = parseBuildCounter(
+    execFileSync("git", ["rev-list", "--count", "HEAD"], {
+      encoding: "utf8",
+    }),
+  );
+} catch {
+  console.warn("Git commit count is unavailable; using a deterministic fallback.");
 }
 
 if (!buildNumber) {
   buildNumber =
+    buildNumberFromCommitSha(process.env.VERCEL_GIT_COMMIT_SHA) ??
     parseBuildCounter(process.env.VERCEL_BUILD_NUMBER) ??
     parseBuildCounter(process.env.GITHUB_RUN_NUMBER) ??
     parseBuildCounter(process.env.BUILD_NUMBER) ??
-    buildNumberFromCommitSha(process.env.VERCEL_GIT_COMMIT_SHA) ??
     "1";
 }
 
